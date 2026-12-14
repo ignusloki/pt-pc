@@ -184,6 +184,7 @@ struct AppSettings {
         bool operator==(const Crosshair&) const = default;
     } crosshair;
     struct Extras {
+        bool vhs = false;
         bool fast_walk = false;
         // the speedrun timer: 0 off, 1 real time, 2 game time (docs/gameplay.md, speedrun mode)
         int speedrun = 0;

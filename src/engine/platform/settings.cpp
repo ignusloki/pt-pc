@@ -390,6 +390,7 @@ bool LoadAppSettings(const std::filesystem::path& path, AppSettings& out) {
         std::isfinite(out.accessibility.gyro_sensitivity) ? std::clamp(out.accessibility.gyro_sensitivity, 0.25f, 4.0f) : 1.0f;
     Read(v, "ui.support_prompts", out.ui.support_prompts);
     Read(v, "ui.last_version", out.ui.last_version);
+    Read(v, "extras.vhs", out.extras.vhs);
     Read(v, "extras.speedrun", out.extras.speedrun);
     Read(v, "extras.livesplit", out.extras.livesplit);
     Read(v, "extras.livesplit_host", out.extras.livesplit_host);
@@ -768,6 +769,8 @@ bool SaveAppSettings(const std::filesystem::path& path, const AppSettings& s) {
          << "; not in the original; 0 keeps the original game\n"
          << "; hold either Shift or the gamepad's bottom face button to walk 1.5x faster; game time is unchanged\n"
          << "fast_walk = " << (s.extras.fast_walk ? 1 : 0) << "\n"
+         << "; 1 adds VHS tape noise and colour bleed to the scene\n"
+         << "vhs = " << (s.extras.vhs ? 1 : 0) << "\n"
          << "; speedrun timer: 0 off, 1 real time (everything counts), 2 game time (no pauses, no loads); records in this folder\n"
          << "speedrun = " << s.extras.speedrun << "\n"
          << "; LiveSplit: send the start, the splits and the game time to its TCP server (Control > Start TCP Server)\n"
