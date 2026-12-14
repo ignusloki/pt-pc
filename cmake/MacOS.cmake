@@ -67,7 +67,8 @@ else()
   target_compile_definitions(pt_engine PUBLIC PT_NO_RUNTIME_LOGS=1)
 endif()
 
-add_executable(pt_macos_hdr_test tests/macos_hdr_test.mm tests/macos_metalfx_start_test.mm)
+set_source_files_properties(tests/macos_renderer_support.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+add_executable(pt_macos_hdr_test tests/macos_hdr_test.mm tests/macos_metalfx_start_test.mm tests/macos_renderer_support.mm)
 target_compile_options(pt_macos_hdr_test PRIVATE "-fobjc-arc")
 target_link_libraries(pt_macos_hdr_test PRIVATE pt_engine "-framework Metal")
 add_custom_command(TARGET pt_macos_hdr_test POST_BUILD

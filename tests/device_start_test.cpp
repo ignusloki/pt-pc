@@ -48,7 +48,8 @@ int main() {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
     pt::test::Check(failures, pt::boot::SinceProcessStart() > initial_age, "the startup clock advances");
 
-    const std::filesystem::path log = std::filesystem::temp_directory_path() / "pt_device_start_test.log";
+    const auto log = std::filesystem::temp_directory_path() /
+                     std::format("pt_device_start_test_{}.log", Clock::now().time_since_epoch().count());
     pt::LogSetFile(log);
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
     SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
@@ -129,16 +130,20 @@ int main() {
     if (clean) SDL_Quit();
 
     pt::LogSetFile({});
-    std::ifstream in(log);
-    std::stringstream text;
-    text << in.rdbuf();
-    const std::string lines = text.str();
-    pt::test::Check(failures, lines.find("boot: controllers ") != std::string::npos, "the controllers' start time is in the log");
-    pt::test::Check(failures, lines.find("boot: audio devices ") != std::string::npos, "the audio start time is in the log");
-    if (background) {
-        pt::test::Check(failures, lines.find("DirectInput enumeration not over after 2 s") != std::string::npos,
-              "a DirectInput enumeration past its budget is logged and left out");
-        pt::test::Check(failures, lines.find("the controllers took") == std::string::npos, "the held start stays under the slow start warning (2 s)");
+    if constexpr (pt::kRuntimeLogs) {
+        std::stringstream text;
+        text << std::ifstream(log).rdbuf();
+        const std::string lines = text.str();
+        pt::test::Check(failures, lines.find("boot: controllers ") != std::string::npos, "the controllers' start time is in the log");
+        pt::test::Check(failures, lines.find("boot: audio devices ") != std::string::npos, "the audio start time is in the log");
+        if (background) {
+            pt::test::Check(failures, lines.find("DirectInput enumeration not over after 2 s") != std::string::npos,
+                  "a DirectInput enumeration past its budget is logged and left out");
+            pt::test::Check(failures, lines.find("the controllers took") == std::string::npos, "the held start stays under the slow start warning (2 s)");
+        }
+        std::filesystem::remove(log);
+    } else {
+        pt::test::Check(failures, !std::filesystem::exists(log), "quiet build creates no device startup log");
     }
     std::printf("%s\n", failures ? "device start test FAILED" : "device start test passed");
     return failures ? 1 : 0;

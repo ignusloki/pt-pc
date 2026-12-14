@@ -132,11 +132,15 @@ int main(int argc, char** argv) {
 #endif
     Check(pt::os::PathFromUtf8(pt::os::GetEnv("PT_UNICODE_PATH_TEST")) == deep, "Unicode environment variable preserved");
 
-    const fs::path log = deep / "pt.log";
+    const fs::path log = deep / (pt::kRuntimeLogs ? "pt.log" : "quiet.log");
     pt::LogSetFile(log);
     pt::LogInfo("unicode log sentinel {}", pt::os::PathToUtf8(deep));
     pt::LogSetFile({});
-    Check(ReadText(log).find("unicode log sentinel " + pt::os::PathToUtf8(deep)) != std::string::npos, "log written in the deep folder, path logged as UTF-8");
+    if constexpr (pt::kRuntimeLogs) {
+        Check(ReadText(log).find("unicode log sentinel " + pt::os::PathToUtf8(deep)) != std::string::npos, "log written in the deep folder, path logged as UTF-8");
+    } else {
+        Check(!fs::exists(log), "quiet build leaves no log in the deep Unicode folder");
+    }
 
     pt::AppSettings written, loaded;
     written.voice.key = "J";

@@ -1,7 +1,9 @@
+#include "macos_renderer_support.h"
 #include "engine/render/renderer.h"
 #include <cstdio>
 
 int main() {
+    if (!HasMacRendererDevice("Rendering pipeline GPU")) return 0;
     int failures = 0;
     for (auto pipeline : {pt::RenderingPipeline::Original, pt::RenderingPipeline::Enhanced}) {
         pt::Renderer renderer;

@@ -1,5 +1,6 @@
 // Exercise the production composite shader, including the FP16 intermediate.
 // No game assets or HDR monitor are required; this validates emitted values.
+#include "macos_renderer_support.h"
 #include "engine/render/hdr_output.h"
 #include "engine/render/render_util.h"
 #include "engine/render/vk_context.h"
@@ -10,6 +11,7 @@
 #include <cstring>
 
 int main() {
+    if (!HasMacRendererDevice("Enhanced HDR pipeline")) return 0;
     using namespace pt;
     vk::Context ctx;
     if (!ctx.Init(nullptr, false)) return 2;
