@@ -14,13 +14,12 @@
 
 </div>
 
-**P.T. PC Port 1.1.3** integrates LoreanXavier’s 1.1.2 reflection,
-Survive the Night and keyboard updates with this fork’s frame-pacing and iOS memory
-fixes. Mac players can choose **Original** (default) or **Enhanced** rendering.
-Both HDR modes were playtested on Apple silicon. Players supply their own game files.
+**P.T. PC Port 1.1.4** brings LoreanXavier’s 1.1.3 VHS filter and hallway
+loading fixes to this fork. On Mac the filter works with both **Original**
+and **Enhanced** rendering. Players supply their own game files.
 
 [Built on Hallway Engine by LoreanXavier](https://github.com/LoreanXavier/pt-pc).
-Read the [1.1.3 release notes](docs/release-notes-1.1.3.md),
+Read the [1.1.4 release notes](docs/release-notes-1.1.4.md),
 [Android installation guide](docs/android-installation.md), and
 [iPhone/iPad beta guide](docs/mobile.md).
 
