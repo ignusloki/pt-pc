@@ -38,7 +38,8 @@ void HalfRgba(const uint8_t* source, uint8_t* out, uint32_t width, uint32_t heig
 }
 
 bool DecodeImageMips(std::span<const uint8_t> encoded, bool srgb, uint32_t max_dimension,
-                     std::vector<std::vector<uint8_t>>& levels, uint32_t& width, uint32_t& height, std::string& error) {
+                     std::vector<std::vector<uint8_t>>& levels, uint32_t& width, uint32_t& height, std::string& error,
+                     bool preserve_alpha_coverage) {
     if (max_dimension == 0 || encoded.empty() || encoded.size() > static_cast<size_t>(std::numeric_limits<int>::max())) {
         error = "invalid image size or mip limit";
         return false;
@@ -74,11 +75,82 @@ bool DecodeImageMips(std::span<const uint8_t> encoded, bool srgb, uint32_t max_d
     }
     levels.emplace_back(pixels.get(), pixels.get() + size_t(width) * height * 4);
     pixels.reset();
+    constexpr float alpha_ref = 0.45f;
+    double target_cov = 0.0;
+    std::vector<float> unscaled_alpha;
+    if (preserve_alpha_coverage) {
+        const size_t n0 = size_t(width) * height;
+        unscaled_alpha.resize(n0);
+        size_t pass = 0;
+        const std::vector<uint8_t>& base = levels[0];
+        for (size_t i = 0; i < n0; ++i) {
+            const float a = base[i * 4 + 3] / 255.0f;
+            unscaled_alpha[i] = a;
+            if (a >= alpha_ref) ++pass;
+        }
+        target_cov = n0 > 0 ? static_cast<double>(pass) / static_cast<double>(n0) : 0.0;
+    }
     uint32_t lw = width, lh = height;
     while (lw > 1 || lh > 1) {
         const uint32_t nw = std::max(1u, lw / 2), nh = std::max(1u, lh / 2);
         std::vector<uint8_t> next(size_t(nw) * nh * 4);
-        HalfRgba(levels.back().data(), next.data(), lw, lh, to_linear, srgb);
+        const auto& above = levels.back();
+        if (preserve_alpha_coverage) {
+            const size_t n_cur = size_t(nw) * nh;
+            std::vector<float> next_alpha(n_cur, 0.0f);
+            for (uint32_t y = 0; y < nh; ++y) {
+                for (uint32_t x = 0; x < nw; ++x) {
+                    float w_sum = 0.0f;
+                    float rgb_w[3] = {0.0f, 0.0f, 0.0f};
+                    float rgb_plain[3] = {0.0f, 0.0f, 0.0f};
+                    float a_sum = 0.0f;
+                    for (uint32_t dy = 0; dy < 2; ++dy) {
+                        for (uint32_t dx = 0; dx < 2; ++dx) {
+                            const size_t p_idx = size_t(std::min(y * 2 + dy, lh - 1)) * lw + std::min(x * 2 + dx, lw - 1);
+                            const float a = unscaled_alpha[p_idx];
+                            a_sum += a;
+                            for (uint32_t c = 0; c < 3; ++c) {
+                                const float v = to_linear[above[p_idx * 4 + c]];
+                                rgb_plain[c] += v;
+                                rgb_w[c] += v * a;
+                            }
+                            w_sum += a;
+                        }
+                    }
+                    const size_t dst = (size_t(y) * nw + x) * 4;
+                    for (uint32_t c = 0; c < 3; ++c) {
+                        float f = w_sum > 1e-4f ? (rgb_w[c] / w_sum) : (rgb_plain[c] * 0.25f);
+                        if (srgb) {
+                            f = f <= 0.0031308f ? f * 12.92f : 1.055f * std::pow(f, 1.0f / 2.4f) - 0.055f;
+                        }
+                        next[dst + c] = static_cast<uint8_t>(std::clamp(std::lround(f * 255.0f), 0l, 255l));
+                    }
+                    next_alpha[size_t(y) * nw + x] = a_sum * 0.25f;
+                }
+            }
+            float scale = 1.0f;
+            if (target_cov > 1e-5 && target_cov < 0.999 && n_cur >= 16) {
+                float lo = 0.5f, hi = 4.0f;
+                for (int iter = 0; iter < 10; ++iter) {
+                    const float mid = 0.5f * (lo + hi);
+                    size_t pass = 0;
+                    for (float a : next_alpha) {
+                        if (a * mid >= alpha_ref) ++pass;
+                    }
+                    const double cov = static_cast<double>(pass) / static_cast<double>(n_cur);
+                    if (cov < target_cov) lo = mid;
+                    else hi = mid;
+                }
+                scale = 0.5f * (lo + hi);
+            }
+            for (size_t i = 0; i < n_cur; ++i) {
+                const float a_out = std::clamp(next_alpha[i] * scale, 0.0f, 1.0f);
+                next[i * 4 + 3] = static_cast<uint8_t>(std::clamp(std::lround(a_out * 255.0f), 0l, 255l));
+            }
+            unscaled_alpha = std::move(next_alpha);
+        } else {
+            HalfRgba(above.data(), next.data(), lw, lh, to_linear, srgb);
+        }
         levels.push_back(std::move(next));
         lw = nw;
         lh = nh;

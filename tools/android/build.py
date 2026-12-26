@@ -15,7 +15,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 LIBORBIS_REVISION = "643477263b2644e0803e0f58b8726ea4e3f3b7d4"
 NDK_VERSION = "28.2.13676358"
-VERSION = "1.1.4"
+VERSION = "1.1.5"
 
 
 def run(*args, env=None):
@@ -59,7 +59,8 @@ def stage_runtime(build, ndk, sdl_source):
             raise RuntimeError(f"Missing native library: {library}")
         shutil.copy2(library, native / library.name)
     for directory, source in (("shaders", build / "shaders"), ("fonts", REPO / "assets/fonts"),
-                              ("voice", build / "voice"), ("survival", REPO / "assets/survival")):
+                              ("voice", build / "voice"), ("survival", REPO / "assets/survival"),
+                              ("concept", REPO / "assets/concept"), ("loop-previews", REPO / "assets/loop-previews")):
         target = assets / "runtime" / directory
         target.mkdir(parents=True, exist_ok=True)
         for path in source.rglob("*"):
@@ -112,7 +113,7 @@ def main():
     parser.add_argument("--configuration", choices=("Debug", "Release"), default="Debug")
     parser.add_argument("--application-id", help="Personal app ID for self-built APKs; permits coexistence with the signed beta")
     parser.add_argument("--version", default=VERSION)
-    parser.add_argument("--version-code", type=int, default=21)
+    parser.add_argument("--version-code", type=int, default=22)
     parser.add_argument("--keystore", type=Path, help="Private APK signing key; required for Release")
     parser.add_argument("--key-alias", help="Alias in the private signing keystore")
     parser.add_argument("--password-file", type=Path, help="Private file containing the keystore/key password")

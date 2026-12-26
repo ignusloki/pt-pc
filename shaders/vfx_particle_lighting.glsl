@@ -46,6 +46,7 @@ const uint kScreen = 16u;
 const uint kAnimeBlend = 32u;
 const uint kFlare = 64u;
 const uint kLiquidHnm = 128u;
+const uint kDaylightMote = 4096u;
 const uint kClip = 256u;
 const uint kRain = 1024u;
 const uint kLit = 2048u;

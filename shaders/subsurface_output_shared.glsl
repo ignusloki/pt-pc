@@ -47,7 +47,7 @@ void main() {
         return;
     }
     vec3 original = texture(sss_original, uv).rgb;
-    float t = 2.0 + 1.0 / dot(n, eye);
+    float t = 2.0 + 1.0 / max(dot(n, eye), 0.05);
     vec3 mixw = clamp(1.0 - t * vec3(0.15, 0.18, 0.2), 0.0, 1.0);
     out_color = vec4(original + mixw * (blurred - original), 1.0);
 }

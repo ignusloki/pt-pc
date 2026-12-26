@@ -112,6 +112,7 @@ struct DrawItem {
     MeshMask hidden_meshes;
     uint8_t hidden_views = 0;
     bool character_shadow = false;
+    bool rt_exclude = false;
     bool handy_shadowless = false;
     bool view_attached = false;
     bool turns_with_view = false;
@@ -196,7 +197,9 @@ public:
     bool LoadResources(Vfs& vfs);
 
     std::unique_ptr<GpuMesh> Upload(const MeshData& data, bool prefetched_stage_mesh = false);
+    bool UpdateMeshVertices(GpuMesh& mesh, const Vertex* vertices, size_t count);
     void Destroy(GpuMesh& mesh);
+    void DestroyBatch(std::span<GpuMesh* const> meshes);
     vk::Context& Context();
     gpu::Device& Gpu() { return *gpu_; }
     void WaitIdle() { gpu_->WaitIdle(); }
@@ -328,6 +331,7 @@ private:
         uint8_t hidden_views = 0;
         uint8_t occluded_views = 0;
         bool character_shadow = false;
+        bool rt_exclude = false;
         bool handy_shadowless = false;
         bool view_shadowless = false;
     };
@@ -402,6 +406,7 @@ private:
 
     void BindSets(gpu::CommandList& cmd, gpu::BindPoint point);
     void RecordShadows(gpu::CommandList& cmd);
+    void FlushDynamicVertexUploads(gpu::CommandList& cmd);
     void RecordRayTracing(gpu::CommandList& cmd);
     void CollectEffects();
     void RecordView(gpu::CommandList& cmd, const ViewSetup& view, RenderTarget& output, bool main_view);
@@ -636,6 +641,7 @@ private:
     gpu::PipelineHandle velocity_pipeline_;
     gpu::PipelineHandle fsblur_;
     gpu::PipelineHandle banding_;
+    gpu::PipelineHandle concept_soft_;
     gpu::PipelineHandle screen_fx_;
     gpu::PipelineHandle vhs_filter_;
     gpu::PipelineHandle subliminal_string_;
@@ -980,6 +986,21 @@ private:
     glm::mat4 date_previous_view_projection_{1.0f};
     gpu::PipelineHandle date_resolve_;
     gpu::PipelineHandle date_resolve_out_;
+
+    struct DynamicVertexRing {
+        static constexpr uint32_t kSlots = Renderer::kFramesInFlight + 2;
+        struct Slot {
+            gpu::BufferResource staging;
+            gpu::BufferResource vb;
+            uint32_t last_frame = 0;
+            uint64_t pending_bytes = 0;
+        };
+        gpu::BufferResource original_vb;
+        std::array<Slot, kSlots> slots{};
+        uint32_t cursor = 0;
+        bool has_written = false;
+    };
+    std::unordered_map<const GpuMesh*, DynamicVertexRing> dynamic_vb_rings_;
 };
 
 }

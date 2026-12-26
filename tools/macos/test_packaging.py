@@ -27,6 +27,12 @@ class PackagingTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory(prefix='pt-packaging-');self.root=Path(self.temp.name)
         self.build=self.root/'build';self.source=self.root/'source';self.extractor=self.root/'extractor'
         for folder in (self.build/'survival',self.build/'shaders',self.build/'voice/licenses',self.build/'fonts',self.build/'generated',self.source,self.extractor):folder.mkdir(parents=True)
+        (self.build/'concept').mkdir()
+        (self.build/'concept/scene.json').write_text('{}')
+        (self.build/'concept/loop_concept.lua').write_text('return {}')
+        (self.build/'loop-previews').mkdir()
+        for i in range(19):
+            (self.build/f'loop-previews/loop-{i}.png').write_bytes(b'preview')
         self.magic=b'\xcf\xfa\xed\xfe'+struct.pack('<I',0x0100000C)
         for name in ('pt_release','libMoltenVK.dylib'):(self.build/name).write_bytes(self.magic+b'fixture')
         (self.build/'generated/pt_version.h').write_text('#define PT_VERSION "1.2.3"')
@@ -60,7 +66,7 @@ class PackagingTests(unittest.TestCase):
                 for file in app.rglob('*'):
                     if file.is_file():z.write(file,file.relative_to(app.parent))
                 z.writestr('__MACOSX/._P.T. PC Port.app',b'metadata')
-        args=['make_app.py','--build',str(self.build),'--exe',str(self.build/'pt_release'),'--out',str(out),'--game',str(self.root/'absent')]
+        args=['make_app.py','--build',str(self.build),'--exe',str(self.build/'pt_release'),'--out',str(out)]
         if extractor: args += ['--extractor',str(self.extractor)]
         with patch.object(make_app,'sign'),patch.object(make_app.subprocess,'run',side_effect=ditto),patch.object(sys,'argv',args):make_app.main()
         return out/'pt-port-1.2.3-macos-arm64.zip'
@@ -85,6 +91,8 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(files[prefix+'Resources/'+mac.ICON_FILE],(REPO/'assets/macos'/mac.ICON_FILE).read_bytes())
         self.assertFalse(any(n.startswith('__MACOSX') for n in files))
         self.assertIn('extractor/PT.PkgExtract',files)
+        self.assertEqual(files[prefix+'Resources/concept/loop_concept.lua'], b'return {}')
+        self.assertEqual(files[prefix+'Resources/loop-previews/loop-18.png'], b'preview')
         self.assertEqual(files[prefix+'Resources/survival/guns.json'], b'{}')
         for name in ('body_clips.json', 'carry_poses.json'):
             self.assertEqual(files[prefix+'Resources/survival/'+name], (REPO/'assets/survival'/name).read_bytes())

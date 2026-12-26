@@ -14,12 +14,13 @@
 
 </div>
 
-**P.T. PC Port 1.1.4** brings LoreanXavier’s 1.1.3 VHS filter and hallway
-loading fixes to this fork. On Mac the filter works with both **Original**
-and **Enhanced** rendering. Players supply their own game files.
+**P.T. PC Port 1.1.5** brings LoreanXavier’s 1.1.4 update to this fork.
+It adds the Concept Movie loop to Game+, updates Survive the Night and bundles
+the loop browser previews. Players supply their own game archives. See
+[NOTICE](NOTICE) for the Concept Movie asset credits and license exceptions.
 
 [Built on Hallway Engine by LoreanXavier](https://github.com/LoreanXavier/pt-pc).
-Read the [1.1.4 release notes](docs/release-notes-1.1.4.md),
+Read the [1.1.5 release notes](docs/release-notes-1.1.5.md),
 [Android installation guide](docs/android-installation.md), and
 [iPhone/iPad beta guide](docs/mobile.md).
 
@@ -145,7 +146,8 @@ Extras
   wired USB DualSense controllers on Windows, haptics from filtered Lisa cries. DualSense speaker playback remains optional.
   Experimental DualShock 4 speaker playback starts automatically over Bluetooth. Speaker volume is separate from vibration;
   the main game and headphone mix continue unchanged. Physical DS4 speaker output has not been verified.
-- Game+: the content a finished game unlocks.
+- Game+: the content a finished game unlocks, including the hallway of the 2014 Concept Movie as a loop to play at the
+  end of New Game+ 3.
 - Speedrun timer with a split at every loop, real time and game time, personal bests, and a LiveSplit server
   connection (Control > Start TCP Server in LiveSplit).
 - Third person view (experimental).

@@ -67,14 +67,15 @@ layout(std430, set = 1, binding = 0) readonly buffer FrameData {
     vec4 mirror;
     vec4 display;
     vec4 grade;
+    vec4 hdr_output;
+    vec4 concept_vol[4];
+    vec4 concept_puff[33];
 } frame;
 
 #include "display_helpers.glsl"
 #include "common_functions.glsl"
 
 #include "srgb.glsl"
-
-
 
 float Saturate(float x) {
     return clamp(x, 0.0, 1.0);

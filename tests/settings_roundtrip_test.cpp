@@ -123,7 +123,7 @@ int main(int argc, char** argv) {
         {"extras.vhs", [](auto& s) { s.extras.vhs = true; }},
         {"camera.third_person", [](auto& s) { s.camera.third_person = true; }},
         {"extras.fast_walk", [](auto& s) { s.extras.fast_walk = true; }},
-        {"game.game_plus", [](auto& s) { s.game.game_plus = false; }},
+        {"game.game_plus", [](auto& s) { s.game.game_plus = true; }},
         {"audio.volume", [](auto& s) { s.audio.volume = 1.7f; }},
         {"voice.microphone_enabled", [](auto& s) { s.voice.microphone_enabled = false; }},
         {"voice.device", [](auto& s) { s.voice.device = "Microphone (USB Audio Device)"; }},
@@ -251,8 +251,10 @@ int main(int argc, char** argv) {
     pt::test::CheckNamed(failures, "microphone off retains optional trigger", !mic_off.voice.microphone_enabled && mic_off.voice.key == "J");
     pt::test::CheckNamed(failures, "microphone off persists", !RoundTrip(ini, mic_off).voice.microphone_enabled);
     pt::test::CheckNamed(failures, "microphone on persists", RoundTrip(ini, {}).voice.microphone_enabled);
-    pt::test::CheckNamed(failures, "game plus on by default", pt::AppSettings{}.game.game_plus);
-    pt::test::CheckNamed(failures, "game plus off reads", !LoadText(ini, "[game]\ngame_plus = 0\n").game.game_plus);
+    pt::test::CheckNamed(failures, "game plus off on a new install", !pt::AppSettings{}.game.game_plus && !LoadText(ini, "[display]\nvsync = 1\n").game.game_plus);
+    pt::test::CheckNamed(failures, "game plus on reads", LoadText(ini, "[game]\ngame_plus = 1\n").game.game_plus);
+    pt::test::CheckNamed(failures, "a finished pt.ini from before the key keeps game plus", LoadText(ini, "[progress]\ngame_finished = 1\n").game.game_plus);
+    pt::test::CheckNamed(failures, "a finished pt.ini with game plus off keeps it off", !LoadText(ini, "[game]\ngame_plus = 0\n[progress]\ngame_finished = 1\n").game.game_plus);
     pt::test::CheckNamed(failures, "gyro clamped", odd.accessibility.gyro == 2);
     pt::test::CheckNamed(failures, "gyro sensitivity nan is the default", odd.accessibility.gyro_sensitivity == 1.0f);
     pt::test::CheckNamed(failures, "gyro tightening nan is the default", odd.accessibility.gyro_tightening == 4.0f);

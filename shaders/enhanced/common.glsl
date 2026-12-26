@@ -68,6 +68,8 @@ layout(std430, set = 1, binding = 0) readonly buffer FrameData {
     vec4 display;
     vec4 grade;
     vec4 hdr_output; // x: native HDR scene, including reflection captures
+    vec4 concept_vol[4];
+    vec4 concept_puff[33];
 } frame;
 
 #include "display_helpers.glsl"

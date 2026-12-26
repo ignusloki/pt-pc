@@ -19,7 +19,8 @@ from prepare_native_installer import source_archive
 
 REPO = Path(__file__).resolve().parents[2]
 LIBORBIS_REVISION = "643477263b2644e0803e0f58b8726ea4e3f3b7d4"
-TESTS = ("pt_tests", "pt_platform_test", "pt_settings_roundtrip_test", "pt_save_status_test",
+TESTS = ("pt_concept_loop_test", "pt_survival_logic_test", "pt_photo_preset_test",
+         "pt_tests", "pt_platform_test", "pt_settings_roundtrip_test", "pt_save_status_test",
          "pt_save_reset_test", "pt_language_default_test", "pt_graphics_preset_test",
          "pt_voice_match_test", "pt_installer_update_test", "pt_unicode_paths_test", "pt_user_data_test",
          "pt_fast_walk_test", "pt_display_modes_test", "pt_pipeline_cache_store_test", "pt_blur_sway_test",
@@ -98,7 +99,6 @@ def main():
     p.add_argument("--cmake-init", type=Path, help="Optional CMake initial cache for offline dependencies")
     p.add_argument("--cmake-arg", action="append", default=[], help="Extra CMake option, e.g. --cmake-arg=-DNAME=VALUE")
     p.add_argument("--version", help="Override upstream's version for this build")
-    p.add_argument("--game", type=Path, help="Optional game files for loop browser previews")
     p.add_argument("--skip-tests", action="store_true", help="Cross-compile without running binaries for the other CPU")
     p.add_argument("--identity", default="-", help="Developer ID Application identity, or '-' for local testing")
     p.add_argument("--jobs", type=int, default=6)
@@ -180,9 +180,8 @@ def main():
         for published in (extractor, app_extractor):
             run("dotnet", dotnet_artifacts / "bin/Tests/release/Tests.dll",
                 "--extractor", published / "PT.PkgExtract", build / f"extractor-tests-{uuid.uuid4().hex}")
-    game_args = ["--game", args.game.resolve()] if args.game else []
     run(sys.executable, REPO / "tools/macos/make_app.py", "--build", build, "--exe", build / "pt_release",
-        "--out", output, "--identity", args.identity, "--extractor", app_extractor, *game_args)
+        "--out", output, "--identity", args.identity, "--extractor", app_extractor)
     archive = output / f"pt-port-{make_app.version(build)}-macos-{args.arch}.zip"
     if not args.skip_tests:
         verify_packaged_voice(output / (make_app.APP_NAME + ".app"), output)

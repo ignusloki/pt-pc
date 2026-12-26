@@ -668,10 +668,11 @@ uint32_t TextureManager::LoadModImage(const QarArchive& qar, const std::string& 
     }
     const bool data_name = stem.ends_with("_nrm") || stem.ends_with("_srm") || stem.ends_with("_lin");
     const bool srgb = !raw && (has_original ? original.Srgb() : !data_name);
+    const bool alpha_cov = stem.ends_with("_acov");
     std::vector<std::vector<uint8_t>> levels;
     uint32_t width = 0, height = 0;
     std::string error;
-    if (!DecodeImageMips(png, srgb, ModelImageLimit(), levels, width, height, error)) {
+    if (!DecodeImageMips(png, srgb, ModelImageLimit(), levels, width, height, error, alpha_cov)) {
         LogWarn("mods: {}.png ignored: {}", stem, error);
         return kWhite;
     }
@@ -692,6 +693,7 @@ void TextureManager::PreloadModImages(const QarArchive& qar, std::span<const std
         std::string stem;
         std::vector<uint8_t> png;
         bool srgb = true;
+        bool alpha_cov = false;
         std::vector<std::vector<uint8_t>> levels;
         uint32_t width = 0;
         uint32_t height = 0;
@@ -714,13 +716,14 @@ void TextureManager::PreloadModImages(const QarArchive& qar, std::span<const std
         j.stem = stem;
         j.png = std::move(*png);
         j.srgb = has_original ? original.Srgb() : !data_name;
+        j.alpha_cov = stem.ends_with("_acov");
         jobs.push_back(std::move(j));
     }
     if (jobs.size() < 2) return;
     ParallelChunks(jobs.size(), jobs.size(), [&](size_t, size_t begin, size_t end) {
         for (size_t i = begin; i < end; ++i) {
             Job& j = jobs[i];
-            j.ok = DecodeImageMips(j.png, j.srgb, ModelImageLimit(), j.levels, j.width, j.height, j.error);
+            j.ok = DecodeImageMips(j.png, j.srgb, ModelImageLimit(), j.levels, j.width, j.height, j.error, j.alpha_cov);
         }
     });
     for (Job& j : jobs) {
@@ -737,6 +740,40 @@ void TextureManager::PreloadModImages(const QarArchive& qar, std::span<const std
             LogInfo("mods: texture {} prepared at {} x {}", j.stem, j.width, j.height);
         }
     }
+}
+
+bool TextureManager::DecodeModImageAsync(const std::string& path, DecodedModImage& out) {
+    const std::string stem = FtexStem(path);
+    if (stem.empty()) return false;
+    auto png = mods::ReadOverride(stem + ".png");
+    if (!png) return false;
+    const bool data_name = stem.ends_with("_nrm") || stem.ends_with("_srm") || stem.ends_with("_lin");
+    out.key = stem;
+    out.stem = stem;
+    out.srgb = !data_name;
+    const bool alpha_cov = stem.ends_with("_acov");
+    std::string error;
+    if (!DecodeImageMips(*png, out.srgb, ModelImageLimit(), out.levels, out.width, out.height, error, alpha_cov)) {
+        return false;
+    }
+    return true;
+}
+
+bool TextureManager::UploadDecodedModImage(const DecodedModImage& img) {
+    if (img.key.empty() || img.levels.empty()) return false;
+    if (by_name_.contains(img.key)) return true;
+    std::vector<TextureMip> mips;
+    mips.reserve(img.levels.size());
+    for (uint32_t level = 0; level < img.levels.size(); ++level) {
+        mips.push_back({std::max(1u, img.width >> level), std::max(1u, img.height >> level), img.levels[level]});
+    }
+    const uint32_t idx = Create(img.key, img.srgb ? gpu::Format::R8G8B8A8Srgb : gpu::Format::R8G8B8A8Unorm, mips);
+    return idx != kWhite;
+}
+
+bool TextureManager::HasTexture(const std::string& path) const {
+    const std::string stem = FtexStem(path);
+    return !stem.empty() && by_name_.contains(stem);
 }
 
 uint32_t TextureManager::LoadImageFile(const std::filesystem::path& path, const std::string& key) {
@@ -809,12 +846,13 @@ void TextureManager::FlushMaterials() {
     } else {
         auto* out = static_cast<MaterialGpu*>(material_buffer_.mapped);
         for (size_t i = 0; i < count; ++i) {
-            out[i] = materials_[i];
-            for (uint32_t* slot : {&out[i].albedo, &out[i].normal, &out[i].specular}) {
+            MaterialGpu material = materials_[i];
+            for (uint32_t* slot : {&material.albedo, &material.normal, &material.specular}) {
                 if (auto it = redirects_.find(*slot); it != redirects_.end()) {
                     *slot = it->second;
                 }
             }
+            out[i] = material;
         }
     }
     device_->FlushMapped(material_buffer_, 0, count * sizeof(MaterialGpu));

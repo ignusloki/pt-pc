@@ -163,7 +163,7 @@ struct AppSettings {
     Graphics original_graphics;
     Graphics enhanced_graphics{.film_grain_type = 1};
     struct Game {
-        bool game_plus = true;
+        bool game_plus = false;
         int survival_best_wave = 0;
         int survival_difficulty = 1;
         std::string survival_profile;
