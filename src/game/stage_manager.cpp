@@ -814,7 +814,7 @@ void StageManager::PrepareWalkSurfaces(Stage& stage, std::vector<GeomTriangle> b
     size_t triangles = 0;
     for (Stage::CollisionPiece& piece : stage.collision) {
         const StageData* file = piece.entity ? stage.FileOf(piece.entity) : nullptr;
-        const std::string_view entity = piece.entity && file ? file->file->EntityName(*piece.entity) : std::string_view();
+        const std::string entity = piece.entity && file ? file->file->EntityName(*piece.entity) : std::string();
         if (!piece.entity || piece.walk || entity.starts_with("shsb_leaf") || entity == "shsb_carr001_0002") {
             continue;
         }

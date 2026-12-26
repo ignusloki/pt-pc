@@ -64,19 +64,19 @@ int main() {
         source.rows[2].LockForScene();
         PcSettingsPage page;
         page.Open(&source);
-        Check(!page.Focus("pc_house_sprint") && !page.SetValue("pc_photo_letterbox", 1), "scene rows reject focus and edits");
+        pt::test::Check(failed, !page.Focus("pc_house_sprint") && !page.SetValue("pc_photo_letterbox", 1), "scene rows reject focus and edits");
         MenuInput dir;
         dir.held_dirs = pt::kRawDown;
         page.Update(game, dir, 1.0f / 30.0f);
-        Check(Is(page, 20), "down passes both imposed choices");
+        pt::test::Check(failed, Is(page, 20), "down passes both imposed choices");
         page.Update(game, {}, 1.0f / 30.0f);
         dir.held_dirs = pt::kRawUp;
         page.Update(game, dir, 1.0f / 30.0f);
-        Check(Is(page, 10), "up passes both imposed choices");
+        pt::test::Check(failed, Is(page, 10), "up passes both imposed choices");
         source.rows[1] = Row(11, "pc_house_sprint");
         source.rows[2] = Row(12, "pc_photo_letterbox");
         Tick(page);
-        Check(page.Focus("pc_house_sprint") && page.SetValue("pc_photo_letterbox", 1), "scene exit re-enables both rows");
+        pt::test::Check(failed, page.Focus("pc_house_sprint") && page.SetValue("pc_photo_letterbox", 1), "scene exit re-enables both rows");
     }
     {
         Source source;
