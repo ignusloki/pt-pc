@@ -14,7 +14,7 @@
 
 </div>
 
-**P.T. PC Port 1.1.5** brings LoreanXavier’s 1.1.4 update to this fork.
+**P.T. PC Port 1.1.5** brings LoreanXavier’s 1.1.4 and 1.1.5 updates to this fork.
 It adds the Concept Movie loop to Game+, updates Survive the Night and bundles
 the loop browser previews. Players supply their own game archives. See
 [NOTICE](NOTICE) for the Concept Movie asset credits and license exceptions.

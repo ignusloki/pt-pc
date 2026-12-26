@@ -2620,6 +2620,7 @@ void Game::EnableGamePlus() {
     if (game_plus_active_ || finishes_ == 0) {
         ++finishes_;
         LogInfo("game+: finish {} counted", finishes_);
+        if (finishes_ >= static_cast<uint32_t>(kTierSurvival)) NoteBrowseReached(kBrowseConcept);
     } else {
         LogInfo("game+: finish not counted toward the tier (Game+ off), finishes stay {}", finishes_);
     }
@@ -3000,8 +3001,8 @@ void Game::ResetSaveBlocks() {
 
 bool Game::BrowseLoop(int index) {
     if (index < 0 || index >= static_cast<int>(kBrowseLoops.size())) return false;
-    if (index == kBrowseConcept && !ConceptAvailable()) {
-        LogInfo("loop browser: concept loop content not installed");
+    if (index == kBrowseConcept && (!ConceptAvailable() || !BrowseUnlocked(index))) {
+        LogInfo("loop browser: concept loop refused ({})", !ConceptAvailable() ? "content not installed" : !game_plus_setting_ ? "Game+ off" : "New Game+ 3 not finished");
         return false;
     }
     const int step = controller_.Step();
@@ -3280,7 +3281,6 @@ bool Game::StartConceptLoop(bool from_ng3_door) {
     current_loop_index_ = kBrowseConcept;
     if (from_ng3_door && !BrowseSaveSuppressed()) {
         concept_seen_ = true;
-        NoteBrowseReached(kBrowseConcept);
         floor_.SetSaveFloorName("concept");
         RequestSave();
     }
