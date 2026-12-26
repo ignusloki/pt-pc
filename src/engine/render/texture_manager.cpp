@@ -74,6 +74,14 @@ uint32_t FormatBlockBytes(gpu::Format gpu_format, bool& compressed) {
 
 bool TextureManager::Init(gpu::Device& device) {
     device_ = &device;
+#if defined(__ANDROID__) || PT_IOS
+    limit_concept_textures_ = true;
+#else
+    double used = 0.0, budget = 0.0;
+    device.DeviceLocalUsage(used, budget);
+    limit_concept_textures_ = budget > 0.0 && budget <= 5.0 * 1024 * 1024 * 1024;
+#endif
+    if (limit_concept_textures_) LogInfo("textures: limiting Concept uploads to 1024 px");
     const bool d3d12 = device.Info().backend == gpu::Backend::D3D12;
     base_sampler_ = CreateSampler(0);
     sampler_ = base_sampler_;
@@ -304,6 +312,12 @@ uint32_t TextureManager::Create(const std::string& name, gpu::Format format, std
     }
     if (mips.empty() || (images_.size() >= kMaxTextures && (free_.empty() || cube))) {
         return kWhite;
+    }
+    // The loop keeps several sets resident at once. Reuse its filtered mip chain on smaller GPUs.
+    if (limit_concept_textures_ && name.starts_with("/Assets/concept/")) {
+        while (mips.size() > 1 && std::max(mips.front().width, mips.front().height) > 1024u) {
+            mips = mips.subspan(1);
+        }
     }
     ios_diag::Scope diagnostic("texture-upload", name);
     PumpIosLoadingEvents();

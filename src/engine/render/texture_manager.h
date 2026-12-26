@@ -118,6 +118,7 @@ private:
     uint32_t LoadModImage(const QarArchive& qar, const std::string& key, const std::string& stem, const std::vector<uint8_t>& png, bool raw);
 
     gpu::Device* device_ = nullptr;
+    bool limit_concept_textures_ = false;
     gpu::SamplerHandle base_sampler_;
     gpu::SamplerHandle sampler_;
     int anisotropy_ = 0;

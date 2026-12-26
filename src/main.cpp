@@ -6886,6 +6886,16 @@ private:
         return {std::move(left)};
     }
 
+    pt::game::PcSettingRow LetterboxRow() const {
+        if (game_.ConceptActive()) {
+            auto row = Row(kLetterbox, "pc_photo_letterbox", {std::format("{:.2f}:1", pt::game::ConceptLoop::kFrameAspect)}, 0, "pc_note_letterbox");
+            row.LockForScene();
+            return row;
+        }
+        return Row(kLetterbox, "pc_photo_letterbox", {"pc_off", "2.39:1", "1.85:1"},
+                   std::clamp(app_.settings.display.letterbox, 0, 2), "pc_note_letterbox");
+    }
+
     std::vector<pt::game::PcSettingSection> EnhancedEffectSections() const {
         const auto& g=app_.settings.graphics;
         pt::game::PcSettingSection effects{"pc_graphics_effects",0,{}};
@@ -6899,7 +6909,7 @@ private:
         clarity.rows.push_back(Row(kFilmGrain,"pc_film_grain",{"pc_off","25%","50%","75%","100%"},static_cast<int>(g.film_grain*4+.5f),"pc_note_film_grain"));
         clarity.rows.push_back(Row(kLensDistortion,"pc_lens_distortion",OffOn(),g.lens_distortion?1:0,"pc_note_lens_distortion"));
         clarity.rows.push_back(Row(kClarity,"pc_clarity",Numbers(0,10),static_cast<int>(g.clarity*10+.5f),"pc_note_clarity"));
-        clarity.rows.push_back(Row(kLetterbox,"pc_photo_letterbox",{"pc_off","2.39:1","1.85:1"},std::clamp(app_.settings.display.letterbox,0,2),"pc_note_letterbox"));
+        clarity.rows.push_back(LetterboxRow());
         return {std::move(effects),std::move(clarity)};
     }
 
@@ -6932,12 +6942,7 @@ private:
         clarity.rows.push_back(Row(kFilmGrainType,"pc_film_grain_type",{"pc_film_grain_original","pc_film_grain_fine"},std::clamp(g.film_grain_type,0,1),"pc_note_film_grain_type"));
         clarity.rows.push_back(Row(kLensDistortion,"pc_lens_distortion",OffOn(),g.lens_distortion?1:0,"pc_note_lens_distortion"));
         clarity.rows.push_back(Row(kClarity,"pc_clarity",Numbers(0,10),static_cast<int>(g.clarity*10+.5f),"pc_note_clarity"));
-        if (game_.ConceptActive()) {
-            clarity.rows.push_back(Row(kLetterbox, "pc_photo_letterbox", {std::format("{:.2f}:1", pt::game::ConceptLoop::kFrameAspect)}, 0, "pc_note_letterbox"));
-            clarity.rows.back().LockForScene();
-        } else {
-            clarity.rows.push_back(Row(kLetterbox,"pc_photo_letterbox",{"pc_off","2.39:1","1.85:1"},std::clamp(app_.settings.display.letterbox,0,2),"pc_note_letterbox"));
-        }
+        clarity.rows.push_back(LetterboxRow());
         return {std::move(effects),std::move(clarity)};
     }
 
