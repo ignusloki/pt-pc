@@ -756,7 +756,7 @@ inline constexpr Text kMenu[] = {
     {"pc_note_archive_music","{accept} : lire ou mettre en pause. {leftright} : précédent / suivant. {seek} : reculer ou avancer de 10 s. {restart} : depuis le début. {loop} : répéter."},
     {"pc_note_archive_music_unused","Le jeu original ne la joue jamais. {accept} : lire ou mettre en pause. {leftright} : précédent / suivant. {seek} : reculer ou avancer de 10 s. {restart} : depuis le début. {loop} : répéter."},
     {"pc_archive_music_play_hint","{accept} Lire"},
-    {"pc_archive_music_pause_hint","{accept} Pause"},
+    {"pc_archive_music_pause_hint","{accept} Mettre en pause"},
     {"pc_archive_music_startroom","L'ambiance de la pièce de départ"},
     {"pc_archive_music_hallway","L'ambiance du couloir"},
     {"pc_archive_music_unrest03","Musique du couloir, boucles 4 à 6"},
