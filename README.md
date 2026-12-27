@@ -14,13 +14,14 @@
 
 </div>
 
-**P.T. PC Port 1.1.5** brings LoreanXavier’s 1.1.4 and 1.1.5 updates to this fork.
-It adds the Concept Movie loop to Game+, updates Survive the Night and bundles
-the loop browser previews. Players supply their own game archives. See
+**P.T. PC Port 1.1.6** brings LoreanXavier’s Concept Movie fixes to this fork.
+The loop shows a loading indicator, adjusts textures to available memory and
+releases its models and textures when you leave. The classroom door also
+accepts a wider viewing angle after a short wait. Players supply their own game archives. See
 [NOTICE](NOTICE) for the Concept Movie asset credits and license exceptions.
 
 [Built on Hallway Engine by LoreanXavier](https://github.com/LoreanXavier/pt-pc).
-Read the [1.1.5 release notes](docs/release-notes-1.1.5.md),
+Read the [1.1.6 release notes](docs/release-notes-1.1.6.md),
 [Android installation guide](docs/android-installation.md), and
 [iPhone/iPad beta guide](docs/mobile.md).
 

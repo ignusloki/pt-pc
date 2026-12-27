@@ -2665,12 +2665,14 @@ void Game::ReleaseUnusedAssets(std::string_view why) {
         tub_lisa_mesh_ = nullptr;
         LogInfo("game+: tub Lisa taken out of the stages before the unused models are released");
     }
+    if (concept_ && !concept_->Active()) concept_->FlushDeferredMeshes();
     const ModelCache::Released released = models_.ReleaseUnused();
     double after = 0.0;
     ctx.DeviceLocalUsage(after, budget);
-    LogInfo("models: {}: released {} models ({:.0f} MB of meshes) and {} textures ({:.0f} MB); device local {:.0f} -> {:.0f} of {:.0f} MB", why,
+    LogInfo("models: {}: released {} models ({:.0f} MB of meshes) and {} textures ({:.0f} MB); device local {:.0f} -> {:.0f} of {:.0f} MB, {} materials", why,
             released.models, static_cast<double>(released.mesh_bytes) / 1048576.0, released.textures,
-            static_cast<double>(released.texture_bytes) / 1048576.0, before / 1048576.0, after / 1048576.0, budget / 1048576.0);
+            static_cast<double>(released.texture_bytes) / 1048576.0, before / 1048576.0, after / 1048576.0, budget / 1048576.0,
+            models_.Textures().MaterialCount());
 }
 
 void Game::UpdateEndingSkip(bool pressed, bool held, float dt, bool blocked) {
@@ -3257,6 +3259,10 @@ void Game::ConceptBeginPreload() {
     if (concept_ && concept_->Available()) {
         concept_->BeginAsyncPreload();
     }
+}
+
+bool Game::ConceptLoading() const {
+    return concept_ && !concept_->Active() && concept_->Loading();
 }
 
 bool Game::ConceptStepPreload(double budget_ms) {

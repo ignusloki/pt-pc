@@ -322,6 +322,7 @@ public:
     bool OpenConceptExit();
     bool ConsumePendingConceptExit();
     void ConceptBeginPreload();
+    bool ConceptLoading() const;
     bool ConceptStepPreload(double budget_ms = 8.0);
     bool StartConceptLoop(bool from_ng3_door);
     void StopConceptLoop();

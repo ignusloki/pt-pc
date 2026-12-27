@@ -74,14 +74,6 @@ uint32_t FormatBlockBytes(gpu::Format gpu_format, bool& compressed) {
 
 bool TextureManager::Init(gpu::Device& device) {
     device_ = &device;
-#if defined(__ANDROID__) || PT_IOS
-    limit_concept_textures_ = true;
-#else
-    double used = 0.0, budget = 0.0;
-    device.DeviceLocalUsage(used, budget);
-    limit_concept_textures_ = budget > 0.0 && budget <= 5.0 * 1024 * 1024 * 1024;
-#endif
-    if (limit_concept_textures_) LogInfo("textures: limiting Concept uploads to 1024 px");
     const bool d3d12 = device.Info().backend == gpu::Backend::D3D12;
     base_sampler_ = CreateSampler(0);
     sampler_ = base_sampler_;
@@ -313,12 +305,14 @@ uint32_t TextureManager::Create(const std::string& name, gpu::Format format, std
     if (mips.empty() || (images_.size() >= kMaxTextures && (free_.empty() || cube))) {
         return kWhite;
     }
-    // The loop keeps several sets resident at once. Reuse its filtered mip chain on smaller GPUs.
-    if (limit_concept_textures_ && name.starts_with("/Assets/concept/")) {
+#if defined(__ANDROID__) || PT_IOS
+    // Keep the mobile ceiling for assets loaded outside the Concept preloader.
+    if (name.starts_with("/Assets/concept/")) {
         while (mips.size() > 1 && std::max(mips.front().width, mips.front().height) > 1024u) {
             mips = mips.subspan(1);
         }
     }
+#endif
     ios_diag::Scope diagnostic("texture-upload", name);
     PumpIosLoadingEvents();
 #if PT_IOS && defined(PT_IOS_DIAGNOSTICS)
@@ -672,6 +666,16 @@ uint32_t TextureManager::PumpDecoded(const QarArchive& qar, uint32_t count) {
     return uploaded;
 }
 
+static void LimitLevels(std::vector<std::vector<uint8_t>>& levels, uint32_t& width, uint32_t& height, uint32_t limit) {
+    size_t drop = 0;
+    while (limit && drop + 1 < levels.size() && std::max(width, height) > limit) {
+        width = std::max(1u, width / 2);
+        height = std::max(1u, height / 2);
+        ++drop;
+    }
+    levels.erase(levels.begin(), levels.begin() + static_cast<std::ptrdiff_t>(drop));
+}
+
 uint32_t TextureManager::LoadModImage(const QarArchive& qar, const std::string& key, const std::string& stem, const std::vector<uint8_t>& png,
                                       bool raw) {
     FtexTexture original;
@@ -690,6 +694,7 @@ uint32_t TextureManager::LoadModImage(const QarArchive& qar, const std::string& 
         LogWarn("mods: {}.png ignored: {}", stem, error);
         return kWhite;
     }
+    LimitLevels(levels, width, height, mod_image_limit_);
     std::vector<TextureMip> mips;
     for (uint32_t level = 0; level < levels.size(); ++level) {
         mips.push_back({std::max(1u, width >> level), std::max(1u, height >> level), levels[level]});
@@ -756,7 +761,7 @@ void TextureManager::PreloadModImages(const QarArchive& qar, std::span<const std
     }
 }
 
-bool TextureManager::DecodeModImageAsync(const std::string& path, DecodedModImage& out) {
+bool TextureManager::DecodeModImageAsync(const std::string& path, DecodedModImage& out, uint32_t max_size) {
     const std::string stem = FtexStem(path);
     if (stem.empty()) return false;
     auto png = mods::ReadOverride(stem + ".png");
@@ -770,12 +775,14 @@ bool TextureManager::DecodeModImageAsync(const std::string& path, DecodedModImag
     if (!DecodeImageMips(*png, out.srgb, ModelImageLimit(), out.levels, out.width, out.height, error, alpha_cov)) {
         return false;
     }
+    LimitLevels(out.levels, out.width, out.height, max_size);
     return true;
 }
 
 bool TextureManager::UploadDecodedModImage(const DecodedModImage& img) {
     if (img.key.empty() || img.levels.empty()) return false;
     if (by_name_.contains(img.key)) return true;
+    const ModelScope scope(*this);
     std::vector<TextureMip> mips;
     mips.reserve(img.levels.size());
     for (uint32_t level = 0; level < img.levels.size(); ++level) {
