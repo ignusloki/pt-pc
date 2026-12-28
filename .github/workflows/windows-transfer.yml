@@ -1,0 +1,206 @@
+name: Verify and stage Windows 1.1.8
+on:
+  push:
+    branches: [codex/stage-windows-118]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  transfer:
+    if: github.repository == 'ignusloki/pt-pc'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: fbeeb0ca44a7bb6cd13857c0d1f1f8a571ad1420
+          persist-credentials: false
+      - name: Check the release commit, workflow artifact, CRC and file manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = fbeeb0ca44a7bb6cd13857c0d1f1f8a571ad1420
+          repo=repos/ignusloki/pt-pc
+          test "$(gh api "$repo/actions/runs/52298560529" --jq '.conclusion + .head_sha')" = "success$(git rev-parse HEAD)"
+          test "$(gh api "$repo/actions/artifacts/18052381860" --jq '.workflow_run.id')" = 52298560529
+          gh api "$repo/actions/artifacts/18052381860/zip" > build.zip
+          echo 'bc0ca137397b548b2f106b7bb7431d7c67e44c614b78c4aa6cbdf46a978ad67c  build.zip' | sha256sum -c
+          zip=P.T.PC.Port-Windows-x64.zip
+          test "$(unzip -Z1 build.zip)" = "$zip"
+          unzip -tq build.zip
+          mkdir -p build/v118/windows dist/1.1.8
+          unzip -q build.zip "$zip" -d build/v118/windows
+          cat > build/v118/check-windows.py <<'PY'
+          from pathlib import Path
+          import sys, zipfile, json, hashlib, plistlib, subprocess, re, shutil, os
+          work=Path(__file__).resolve().parent
+          repo=work.parents[1]
+          dist=repo/'dist/1.1.8'
+          sys.path.insert(0,str(repo/'tools'))
+          import package
+          def sha(f):
+              with f.open('rb') as h:
+                  return hashlib.file_digest(h,'sha256').hexdigest()
+          def deploy(f,name):
+              out=dist/name
+              if not out.exists():
+                  shutil.copy2(f,out)
+              if f!=out:
+                  assert sha(f)==sha(out)
+              print(name,out.stat().st_size,sha(out))
+          def check(z):
+              names=z.namelist()
+              assert len(set(names))==len(names)
+              for n in names:
+                  assert '..' not in Path(n).parts and not n.startswith(('/','\\'))
+                  assert not re.search(r'(?i)(\.(p12|pfx|key|pem|jks|keystore|mobileprovision|psarc|qar|pkg|ftex|ftexs|wem|sav|ipa|log)$|CUSA01127/|/pathid_list_ps4.bin$|/pt.ini$|/PT_Save_Data|keystore-password[.]txt|/capture[.]txt)',n), n
+              assert z.testzip() is None
+              return names
+          def content(z, prefix, notice, win=False):
+              import tempfile
+              assert z.read(notice).replace(b'\r\n',b'\n')==(repo/'NOTICE').read_bytes(),notice
+              for folder, count in [('concept',196),('loop-previews',19),('survival',None)]:
+                  with tempfile.TemporaryDirectory(dir=work) as td:
+                      source=repo/'assets'/folder
+                      if win and folder=='concept':
+                          package.copy_concept(source,Path(td)/folder)
+                          source=Path(td)/folder
+                      expected={prefix+folder+'/'+p.relative_to(source).as_posix():p for p in source.rglob('*') if p.is_file()}
+                      actual={n for n in z.namelist() if n.startswith(prefix+folder+'/') and not n.endswith('/')}
+                      assert actual==set(expected), (actual^set(expected))
+                      if count:assert len(actual)==count
+                      for n,p in expected.items():
+                          with z.open(n) as stream:
+                              same=hashlib.file_digest(stream,'sha256').hexdigest()==sha(p)
+                          if win and not same and p.suffix in ('.json','.txt','.lua'):
+                              same=z.read(n).replace(b'\r\n',b'\n')==p.read_bytes()
+                          assert same,n
+                      print('Source verified',folder,len(actual))
+          def windows():
+              f=work/'windows/P.T.PC.Port-Windows-x64.zip'
+              with zipfile.ZipFile(f) as z:
+                  prefix=z.namelist()[0].split('/')[0]+'/'
+                  assert re.fullmatch(r'pt-port-[0-9]{8}-fbeeb0c/',prefix),prefix
+              package.validate_upscaler_archive(f,expected_root=prefix[:-1])
+              with zipfile.ZipFile(f) as z:
+                  names=check(z)
+                  content(z, prefix, prefix+'NOTICE', True)
+                  files=json.loads(z.read(prefix+'pt-files.json'))['files']
+                  assert {prefix+i['path'] for i in files}|{prefix+'pt-files.json'}==set(names)
+                  for i in files:
+                      with z.open(prefix+i['path']) as stream:
+                          assert hashlib.file_digest(stream,'sha256').hexdigest()==i['sha256']
+                      assert z.getinfo(prefix+i['path']).file_size==i['size']
+                  for ext in ('.spv','.dxil'):
+                      shaders=[n for n in names if n.endswith(ext)]
+                      print(ext,len(shaders),[n for n in shaders if 'vhs' in n])
+                      assert len(shaders)==100 and any('vhs.' in x for x in shaders)
+                  manifest=json.loads(z.read(prefix+'upscalers-build.json'))
+                  print('Verified Windows package',len(files),'files',str(manifest)[:500])
+                  (work/'windows-backends.json').write_text(json.dumps(manifest,indent=2))
+              deploy(f,f.name)
+
+          windows()
+          PY
+          python3 -B build/v118/check-windows.py
+          sha256sum dist/1.1.8/"$zip" | cut -d' ' -f1 > verified.sha256
+      - name: Stage the original archive on the exact draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          draft=repos/ignusloki/pt-pc/releases/500884170
+          test "$(gh api "$draft" --jq 'select(.draft and .tag_name=="v1.1.8") | .target_commitish')" = fbeeb0ca44a7bb6cd13857c0d1f1f8a571ad1420
+          zip=P.T.PC.Port-Windows-x64.zip
+          if ! gh api "$draft" --jq '.assets[].name' | grep -Fxq "$zip"; then
+            gh release upload v1.1.8 "dist/1.1.8/$zip" -R ignusloki/pt-pc
+          fi
+          test "$(gh api "$draft" --jq '.assets[] | select(.name=="P.T.PC.Port-Windows-x64.zip" and .state=="uploaded") | .digest')" = "sha256:$(cat verified.sha256)"
+      - name: Prepare the changed ZIP entries for local verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          zip=P.T.PC.Port-Windows-x64.zip
+          gh release download v1.1.7 --pattern "$zip" --output base.zip -R ignusloki/pt-pc
+          echo 'ce3214d0a778333f3d437e95b01a12226217e9ae0527aff561ed59c57004e981  base.zip' | sha256sum -c
+          cat > build/v118/ci-zip.py <<'PY'
+          """Preserve original ZIP bytes while reusing unchanged compressed entries of the previous release for local verification."""
+          import hashlib, json, zipfile, struct, os, sys
+          from pathlib import Path
+          def sha(data):return hashlib.sha256(data).hexdigest()
+          def digest(p):
+              with p.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
+          def data_pos(f,info):
+              f.seek(info.header_offset+26)
+              a,b=struct.unpack('<HH',f.read(4))
+              return f.tell()+a+b
+          def chunks(previous, current, out):
+              with previous.open('rb') as f,zipfile.ZipFile(previous) as old:
+                  have={}
+                  for i in old.infolist():
+                      off=data_pos(f,i)
+                      f.seek(off)
+                      have[sha(f.read(i.compress_size))]=off
+              steps=[]
+              with current.open('rb') as f,zipfile.ZipFile(current) as new, out.open('wb') as side:
+                  pos=0
+                  for i in sorted(new.infolist(),key=lambda obj:obj.header_offset):
+                      off=data_pos(f,i)
+                      f.seek(pos)
+                      header=f.read(off-pos)
+                      side.write(header)
+                      data=f.read(i.compress_size)
+                      ref=have.get(sha(data))
+                      if ref is None:side.write(data)
+                      steps.append([len(header),ref,len(data)])
+                      pos=f.tell()
+                  side.write(f.read())
+              out.with_suffix('.json').write_text(json.dumps({'base':digest(previous),'complete':digest(current),'steps':steps}))
+              print('Local verification data',out.stat().st_size,'bytes',flush=True)
+          def assemble(previous, current, side):
+              meta=json.loads(side.with_suffix('.json').read_text())
+              assert digest(previous)==meta['base']
+              with previous.open('rb') as f, side.open('rb') as added, current.open('xb') as out:
+                  for n,pos,size in meta['steps']:
+                      out.write(added.read(n))
+                      if pos is None:out.write(added.read(size))
+                      else:
+                          f.seek(pos)
+                          out.write(f.read(size))
+                  out.write(added.read())
+              assert digest(current)==meta['complete']
+          if __name__=='__main__':
+              {'chunks':chunks,'assemble':assemble}[sys.argv[1]](*map(Path,sys.argv[2:]))
+
+          if __name__=='__main__' and sys.argv[1]=='chunks':
+              archive=Path('build.zip')
+              with archive.open('rb') as f, zipfile.ZipFile(archive) as outer:
+                  inner,=outer.infolist()
+                  assert inner.compress_type==zipfile.ZIP_STORED
+                  start=data_pos(f,inner)
+                  assert start<4096 and archive.stat().st_size-inner.file_size<8192
+                  f.seek(0)
+                  prefix=f.read(start)
+                  f.seek(start+inner.file_size)
+                  suffix=f.read()
+                  file=Path('entries.json')
+                  info=json.loads(file.read_text())
+                  info['wrapper']=[prefix.hex(),suffix.hex()]
+                  file.write_text(json.dumps(info))
+          PY
+          python3 -B build/v118/ci-zip.py chunks base.zip "dist/1.1.8/$zip" entries.bin
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Windows-118-local-check
+          path: |
+            entries.bin
+            entries.json
+            verified.sha256
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
