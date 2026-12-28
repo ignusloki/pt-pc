@@ -1,14 +1,14 @@
 #pragma once
 
-// On-screen touch controls for phones and tablets (docs/mobile.md): a virtual DualSense the game reads like any controller.
-// Left half: a floating stick that walks; right half: drags that turn the view (as a mouse does); buttons for Cross, Circle, R1 (zoom),
-// Options and PC (the port's settings, Share); the word at the end is heard through the phone's microphone. Hidden once a real
-// controller is used; a touch brings them back. PT_TOUCH=1 turns them on elsewhere (the mouse acts as a finger), PT_TOUCH=0 off.
+// On-screen controls for phones and tablets (docs/mobile.md). Walking and menu
+// buttons use a virtual pad. Look drags and survival actions go to the game.
+// Using a real controller hides the overlay until the next touch.
 
 #include <SDL3/SDL.h>
 
 #include <glm/vec2.hpp>
 
+#include <cstdint>
 #include <map>
 
 struct ImDrawList;
@@ -16,9 +16,12 @@ struct ImDrawList;
 namespace pt {
 
 class VirtualPads;
+struct InputState;
 
 class TouchControls {
 public:
+    enum class Layout { Game, Menu, Survival, Offer, Retry, Blocked };
+
     static bool Wanted();  // touch platforms, or PT_TOUCH=1
 
     void Attach(VirtualPads& pads, int slot);
@@ -28,7 +31,9 @@ public:
     glm::vec2 TakeLook();
     void Reset();
     bool TakeColumn();
-    void SetMenuOpen(bool open);
+    void SetLayout(Layout layout);
+    // Merge once per simulation tick, even when several frames precede a tick.
+    void ApplySurvivalInput(InputState& input);
 
 private:
     enum class Role { None, Button, Move, Look };
@@ -40,8 +45,9 @@ private:
 
     void Begin(SDL_FingerID id, float x, float y);
     void Move(SDL_FingerID id, float x, float y);
-    void End(SDL_FingerID id);
+    void End(SDL_FingerID id, bool cancelled);
     void Publish();
+    bool ButtonHeld(int index) const;
     bool Visible() const;
     void ButtonCentre(int index, float& x, float& y, float& r) const;
 
@@ -49,7 +55,8 @@ private:
     int slot_ = -1;
     float width_ = 1, height_ = 1;
     SDL_Rect safe_{0, 0, 1, 1};
-    bool menu_open_ = false;
+    Layout layout_ = Layout::Game;
+    uint32_t survival_pressed_ = 0;
     bool column_ = false;
     std::map<SDL_FingerID, Finger> fingers_;
     glm::vec2 look_{0.0f};

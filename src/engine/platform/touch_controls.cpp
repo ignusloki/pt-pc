@@ -6,29 +6,67 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <span>
+#include <utility>
 
 #include "engine/core/log.h"
+#include "engine/platform/input.h"
 #include "engine/platform/virtual_pad.h"
 
 namespace pt {
 namespace {
 
-// A button: label, centre in units of the screen height / 10 from a corner (0 top left, 1 top right, 2 bottom left,
-// 3 bottom right), radius in the same units, and what it presses on the virtual pad.
+// Positions and radii use tenths of the screen height, measured from a safe
+// corner (0 top left, 1 top right, 2 bottom left, 3 bottom right, 4 bottom centre).
 struct ButtonDef {
     const char* label;
     float cx, cy, r;
     int corner;
-    const char* button;  // VirtualPads button name
+    const char* button;  // VirtualPads button name, or null for a local action
+    uint32_t survival = 0;
 };
 
-constexpr ButtonDef kButtons[] = {
+constexpr ButtonDef kPause{"II", 1.2f, 1.0f, 0.55f, 0, "options"};
+constexpr ButtonDef kSettings{"PC", 2.6f, 1.0f, 0.5f, 0, "share"};
+constexpr ButtonDef kMenuButtons[] = {
+    kPause, kSettings,
     {"X", 1.9f, 2.0f, 0.95f, 3, "cross"},     {"O", 3.9f, 1.3f, 0.7f, 3, "circle"},
-    {"ZOOM", 1.6f, 4.3f, 0.75f, 3, "r1"},     {"II", 1.2f, 1.0f, 0.55f, 0, "options"},
-    {"PC", 2.6f, 1.0f, 0.5f, 0, "share"},
-    {"TAB", 4.0f, 1.0f, 0.55f, 0, nullptr},  // the port's settings page (Share / View on a controller)
+    {"ZOOM", 1.6f, 4.3f, 0.75f, 3, "r1"},
+    {"TAB", 4.0f, 1.0f, 0.55f, 0, nullptr},
 };
-constexpr int kButtonCount = sizeof(kButtons) / sizeof(kButtons[0]);
+constexpr ButtonDef kSurvivalButtons[] = {
+    kPause, kSettings,
+    {"AIM",    1.65f, 5.55f, 0.88f, 2, nullptr, kSurvivalAim},
+    {"FIRE",   1.65f, 4.55f, 0.96f, 3, nullptr, kSurvivalFire},
+    {"RELOAD", 1.45f, 6.70f, 0.75f, 3, nullptr, kSurvivalReload},
+    {"SWAP",   3.30f, 6.95f, 0.68f, 3, nullptr, kSurvivalSwap},
+    {"USE",    1.45f, 2.40f, 0.70f, 3, nullptr, kSurvivalUse},
+    {"SHOVE",  3.30f, 2.60f, 0.70f, 3, nullptr, kSurvivalMelee},
+};
+constexpr ButtonDef kOfferButtons[] = {
+    kPause, kSettings,
+    {"1", -4.5f, 1.6f, 0.7f, 4, nullptr, kSurvivalPick1},
+    {"2",  0.0f, 1.6f, 0.7f, 4, nullptr, kSurvivalPick2},
+    {"3",  4.5f, 1.6f, 0.7f, 4, nullptr, kSurvivalPick3},
+};
+constexpr ButtonDef kRetryButtons[] = {
+    kPause, kSettings,
+    {"RETRY", 1.8f, 2.3f, 0.85f, 3, nullptr, kSurvivalFire},
+    {"HUB",   1.8f, 2.3f, 0.85f, 2, nullptr, kSurvivalReload},
+};
+
+std::span<const ButtonDef> Buttons(TouchControls::Layout layout) {
+    using Layout = TouchControls::Layout;
+    switch (layout) {
+    case Layout::Menu: return kMenuButtons;
+    case Layout::Survival: return kSurvivalButtons;
+    case Layout::Offer: return kOfferButtons;
+    case Layout::Retry: return kRetryButtons;
+    case Layout::Blocked: return {};
+    case Layout::Game: return std::span(kMenuButtons).first(std::size(kMenuButtons) - 1); // no TAB
+    }
+    return {};
+}
 
 }  // namespace
 
@@ -60,9 +98,10 @@ bool TouchControls::Visible() const {
 
 void TouchControls::ButtonCentre(int index, float& x, float& y, float& r) const {
     const float u = height_ / 10.0f;
-    const ButtonDef& b = kButtons[index];
-    x = safe_.x + ((b.corner & 1) ? safe_.w - b.cx * u : b.cx * u);
-    y = safe_.y + ((b.corner & 2) ? safe_.h - b.cy * u : b.cy * u);
+    const ButtonDef& b = Buttons(layout_)[index];
+    if (b.corner == 4) x = safe_.x + safe_.w * 0.5f + b.cx * u;
+    else x = safe_.x + ((b.corner & 1) ? safe_.w - b.cx * u : b.cx * u);
+    y = safe_.y + (b.corner >= 2 ? safe_.h - b.cy * u : b.cy * u);
     r = b.r * u;
 }
 
@@ -101,19 +140,20 @@ void TouchControls::ProcessEvent(const SDL_Event& event, SDL_Window* window) {
             break;
         case SDL_EVENT_FINGER_MOTION: Move(event.tfinger.fingerID, event.tfinger.x * width_, event.tfinger.y * height_); break;
         case SDL_EVENT_FINGER_UP:
-        case SDL_EVENT_FINGER_CANCELED: End(event.tfinger.fingerID); break;
+        case SDL_EVENT_FINGER_CANCELED: End(event.tfinger.fingerID, event.type == SDL_EVENT_FINGER_CANCELED); break;
         default: break;
     }
 }
 
 void TouchControls::Begin(SDL_FingerID id, float x, float y) {
+    if (layout_ == Layout::Blocked) return;
     last_touch_ = SDL_GetTicks();
     Finger f;
     f.x0 = f.x = x;
     f.y0 = f.y = y;
     float best = 1e9f;
-    for (int i = 0; i < kButtonCount; ++i) {
-        if (!kButtons[i].button && !menu_open_) continue;
+    const auto buttons = Buttons(layout_);
+    for (int i = 0; i < static_cast<int>(buttons.size()); ++i) {
         float cx, cy, r;
         ButtonCentre(i, cx, cy, r);
         const float d = std::hypot(x - cx, y - cy) / r;
@@ -123,8 +163,14 @@ void TouchControls::Begin(SDL_FingerID id, float x, float y) {
             f.button = i;
         }
     }
-    if (f.role == Role::Button && !kButtons[f.button].button) column_ = true;
-    if (f.role == Role::None) f.role = x < width_ * 0.45f ? Role::Move : Role::Look;
+    if (f.role == Role::Button) {
+        const auto& b = buttons[f.button];
+        if (b.survival && !ButtonHeld(f.button)) survival_pressed_ |= b.survival;
+        if (!b.button && layout_ == Layout::Menu) column_ = true;
+    } else {
+        if (layout_ == Layout::Offer || layout_ == Layout::Retry) return;
+        f.role = x < width_ * 0.45f ? Role::Move : Role::Look;
+    }
     fingers_[id] = f;
     Publish();
 }
@@ -132,7 +178,7 @@ void TouchControls::Begin(SDL_FingerID id, float x, float y) {
 void TouchControls::Move(SDL_FingerID id, float x, float y) {
     auto it = fingers_.find(id);
     if (it == fingers_.end()) return;
-    if (menu_open_ && it->second.role != Role::Button) {
+    if (layout_ == Layout::Menu && it->second.role != Role::Button) {
         const float dx = x - it->second.x0, dy = y - it->second.y0;
         pads_->SetButton(slot_, "up", dy < -height_ * 0.04f);
         pads_->SetButton(slot_, "down", dy > height_ * 0.04f);
@@ -140,7 +186,10 @@ void TouchControls::Move(SDL_FingerID id, float x, float y) {
         pads_->SetButton(slot_, "right", dx > height_ * 0.04f);
         return;
     }
-    if (it->second.role == Role::Look) {
+    // Keep ownership of the original button while dragging to track a target.
+    const bool steer = layout_ == Layout::Survival && it->second.role == Role::Button &&
+                       (Buttons(layout_)[it->second.button].survival & (kSurvivalAim | kSurvivalFire));
+    if (it->second.role == Role::Look || steer) {
         look_ += glm::vec2(x - it->second.x, y - it->second.y) / height_;
     }
     it->second.x = x;
@@ -148,42 +197,55 @@ void TouchControls::Move(SDL_FingerID id, float x, float y) {
     if (it->second.role == Role::Move) Publish();
 }
 
-void TouchControls::End(SDL_FingerID id) {
-    if (fingers_.erase(id)) {
-        if (menu_open_) for (const char* button : {"up", "down", "left", "right"}) pads_->SetButton(slot_, button, false);
-        Publish();
+void TouchControls::End(SDL_FingerID id, bool cancelled) {
+    auto it = fingers_.find(id);
+    if (it == fingers_.end()) return;
+    const int button = it->second.button;
+    fingers_.erase(it);
+    if (cancelled && button >= 0 && !ButtonHeld(button)) survival_pressed_ &= ~Buttons(layout_)[button].survival;
+    if (layout_ == Layout::Menu) for (const char* b : {"up", "down", "left", "right"}) pads_->SetButton(slot_, b, false);
+    Publish();
+}
+
+bool TouchControls::ButtonHeld(int index) const {
+    return std::any_of(fingers_.begin(), fingers_.end(), [index](const auto& entry) { return entry.second.button == index; });
+}
+
+void TouchControls::ApplySurvivalInput(InputState& input) {
+    // A quick tap can start and end between ticks. Give it one tick of hold
+    // (aim uses duration), then let the weapon code handle cadence and release.
+    const uint32_t pressed = std::exchange(survival_pressed_, 0u);
+    uint32_t held = pressed;
+    const auto buttons = Buttons(layout_);
+    for (const auto& [id, f] : fingers_) {
+        if (f.role == Role::Button) held |= buttons[f.button].survival;
     }
+    input.survival_pressed |= pressed;
+    input.survival_held |= held;
 }
 
 void TouchControls::Publish() {
     if (!pads_) return;
     const float range = 1.2f * height_ / 10.0f;
     float lx = 0, ly = 0;
-    bool held[kButtonCount] = {};
     for (const auto& [id, f] : fingers_) {
-        if (f.role == Role::Button) {
-            held[f.button] = true;
-            continue;
-        }
-        if (f.role != Role::Move || menu_open_) continue;
+        if (f.role != Role::Move || layout_ == Layout::Menu) continue;
         float dx = (f.x - f.x0) / range, dy = (f.y - f.y0) / range;
         const float len = std::hypot(dx, dy);
         if (len > 1.0f) {
             dx /= len;
             dy /= len;
         }
-        if (f.role == Role::Move) {
-            lx = dx;
-            ly = dy;
-        }
+        lx = dx;
+        ly = dy;
     }
     pads_->SetAxis(slot_, "lx", lx);
     pads_->SetAxis(slot_, "ly", ly);
     pads_->SetAxis(slot_, "rx", 0.0f);
     pads_->SetAxis(slot_, "ry", 0.0f);
-    for (int i = 0; i < kButtonCount; ++i) {
-        if (!kButtons[i].button && !menu_open_) continue;
-        if (kButtons[i].button) pads_->SetButton(slot_, kButtons[i].button, held[i]);
+    const auto buttons = Buttons(layout_);
+    for (int i = 0; i < static_cast<int>(buttons.size()); ++i) {
+        if (buttons[i].button) pads_->SetButton(slot_, buttons[i].button, ButtonHeld(i));
     }
 }
 
@@ -191,12 +253,15 @@ void TouchControls::Reset() {
     fingers_.clear();
     look_ = {};
     column_ = false;
+    survival_pressed_ = 0;
     if (pads_) for (const char* b : {"up", "down", "left", "right"}) pads_->SetButton(slot_, b, false);
     Publish();
 }
 
-void TouchControls::SetMenuOpen(bool open) {
-    if (open != menu_open_) { Reset(); menu_open_ = open; }
+void TouchControls::SetLayout(Layout layout) {
+    if (layout == layout_) return;
+    Reset();  // Release the old layout's pad buttons before changing indices.
+    layout_ = layout;
 }
 
 bool TouchControls::TakeColumn() {
@@ -212,24 +277,28 @@ glm::vec2 TouchControls::TakeLook() {
 }
 
 void TouchControls::Draw(ImDrawList* list, float width, float height) {
-    if (!Visible() || !list) return;
+    if (!Visible() || !list || layout_ == Layout::Blocked) return;
     width_ = width;
     height_ = height;
     const float u = height / 10.0f;
     const ImU32 ring = IM_COL32(255, 255, 255, 110), fill = IM_COL32(20, 20, 20, 70), pressed = IM_COL32(170, 150, 120, 120);
-    for (int i = 0; i < kButtonCount; ++i) {
-        if (!kButtons[i].button && !menu_open_) continue;
+    const auto buttons = Buttons(layout_);
+    for (int i = 0; i < static_cast<int>(buttons.size()); ++i) {
         float cx, cy, r;
         ButtonCentre(i, cx, cy, r);
-        bool down = false;
-        for (const auto& [id, f] : fingers_) down |= f.role == Role::Button && f.button == i;
+        const bool down = ButtonHeld(i);
         list->AddCircleFilled(ImVec2(cx, cy), r, down ? pressed : fill, 40);
         list->AddCircle(ImVec2(cx, cy), r, ring, 40, std::max(2.0f, u * 0.04f));
-        const char* label = kButtons[i].label;
-        const float size = r * (std::strlen(label) > 2 ? 0.45f : 0.7f);
-        const ImVec2 text = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, label);
+        const char* label = buttons[i].label;
+        float size = r * (std::strlen(label) <= 2 ? 0.7f : buttons[i].survival ? 0.6f : 0.45f);
+        ImVec2 text = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, label);
+        if (text.x > 1.6f * r) {
+            size *= 1.6f * r / text.x;
+            text = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, label);
+        }
         list->AddText(ImGui::GetFont(), size, ImVec2(cx - text.x / 2, cy - text.y / 2), IM_COL32(255, 255, 255, 200), label);
     }
+    if (layout_ == Layout::Offer || layout_ == Layout::Retry) return;
     bool move = false, look = false;
     for (const auto& [id, f] : fingers_) {
         if (f.role == Role::Look) {

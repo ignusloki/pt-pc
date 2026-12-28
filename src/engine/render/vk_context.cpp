@@ -31,6 +31,7 @@
 #include "engine/platform/os.h"
 #include "engine/platform/start_watch.h"
 #include "engine/platform/ios_diagnostics.h"
+#include "engine/platform/ios_memory.h"
 #include "engine/render/hdr_output.h"
 #include "engine/render/android_vulkan_diagnostics.h"
 #include "engine/render/intel_vulkan_driver.h"
@@ -740,6 +741,13 @@ bool Context::Init(SDL_Window* window, bool validation, bool want_hdr) {
     allocator_info.device = device;
     allocator_info.instance = instance;
     allocator_info.pVulkanFunctions = &functions;
+#if PT_IOS
+    // A few long-lived resources can keep entire 256 MiB blocks resident across
+    // floor changes. Smaller blocks let VMA return more of the old floor's memory.
+    if (IosTextureLimit() <= 512u) {
+        allocator_info.preferredLargeHeapBlockSize = 32ull * 1024 * 1024;
+    }
+#endif
     VkDeviceSize heap_limits[VK_MAX_MEMORY_HEAPS];
     if (const char* budget = std::getenv("PT_VRAM_BUDGET_MB"); budget && std::atoi(budget) > 0) {
         vram_budget_mb = static_cast<uint32_t>(std::atoi(budget));
@@ -1490,6 +1498,15 @@ void Context::LogMemoryReport(const char* reason) {
     }
     LogInfo("vulkan: video memory ({}): device local {:.0f} of {:.0f} MB budget; allocations in video memory: {}", reason, used / 1048576.0,
             budget / 1048576.0, parts);
+#if PT_IOS && defined(PT_IOS_DIAGNOSTICS)
+    VmaBudget heaps[VK_MAX_MEMORY_HEAPS]{};
+    vmaGetHeapBudgets(allocator, heaps);
+    for (uint32_t h = 0; memory && h < memory->memoryHeapCount; ++h) {
+        const auto& stats = heaps[h].statistics;
+        LogInfo("iOS VMA heap {} ({}): {} allocations using {:.1f} MiB in {} blocks totaling {:.1f} MiB", h, reason,
+                stats.allocationCount, stats.allocationBytes / 1048576.0, stats.blockCount, stats.blockBytes / 1048576.0);
+    }
+#endif
 }
 
 void Context::LogAllocationFailure(const char* what, VkResult result, const std::string& detail) {

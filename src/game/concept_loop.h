@@ -43,6 +43,8 @@ std::shared_ptr<const audio::Media> ConceptAmbienceGain(std::shared_ptr<const au
 std::filesystem::path ResolveConceptContentDir(const std::filesystem::path& explicit_override = {});
 bool ConceptContentReady(const std::filesystem::path& content_dir);
 
+struct PackedConceptFrames;
+
 struct VertexAnimCache {
     uint32_t vertex_count = 0;
     uint32_t frame_count = 0;
@@ -51,12 +53,14 @@ struct VertexAnimCache {
     glm::vec3 bounds_min{0.0f};
     glm::vec3 bounds_max{0.0f};
     std::vector<float> frames;
+    std::shared_ptr<PackedConceptFrames> packed;
     static constexpr size_t kRingFloats = 11;
     uint32_t ring_width = 0;
     std::vector<glm::vec4> profile;
 
     bool Valid() const {
         if (!vertex_count || !frame_count) return false;
+        if (packed) return !ring_width && frames.empty();
         if (ring_width && (ring_width < 4 || vertex_count % ring_width || profile.size() != vertex_count))
             return false;
         const size_t stride = ring_width ? (vertex_count / ring_width) * kRingFloats
@@ -72,6 +76,10 @@ struct VertexAnimCache {
     void AddTangentSubmesh(const MeshData& mesh, const SubMesh& sub);
 
     void SampleFrame(float frame, std::vector<Vertex>& dst, const std::vector<Vertex>& base) const;
+
+private:
+    // Sampled on the game thread. Adjacent poses stay valid together for interpolation.
+    const float* FrameData(uint32_t index) const;
 };
 
 bool LoadVertexAnimCache(const std::filesystem::path& path, VertexAnimCache& out, std::string* error = nullptr);

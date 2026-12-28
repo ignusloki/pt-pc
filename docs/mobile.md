@@ -1,6 +1,6 @@
 # iPhone and iPad
 
-Download `P.T.PC.Port-iOS-1.1.6.ipa` from the [1.1.6 release](https://github.com/ignusloki/pt-pc/releases/tag/v1.1.6).
+Download `P.T.PC.Port-iOS-1.1.7.ipa` from the [1.1.7 release](https://github.com/ignusloki/pt-pc/releases/tag/v1.1.7).
 It is an unsigned, optimized device build for iOS/iPadOS 17+. A sideloading tool
 signs the IPA for your device. An Apple A15 player finished Survive the Night
 and reported smoother weapon switching and reloading with test build 110102.
@@ -28,9 +28,17 @@ II opens the menu, and PC opens port settings. TAB cycles settings tabs/columns.
 In menus, drag to navigate and use X/O to confirm/back. Controller input hides the
 touch overlay; touching the screen restores it.
 
+**Survive the Night** has its own touch layout. Hold
+**AIM** on the left to raise the gun, or tap it to toggle the sights. Drag on
+AIM, FIRE, or the open right side to turn. Tap **FIRE** on the right once per
+shot. If you have the flashlight out, tap **SWAP** to switch to a gun.
+**RELOAD**, **USE**, and **SHOVE** have separate buttons. Tap a number to
+choose an upgrade. After a defeat, choose **RETRY** or **HUB**.
+
 Start with Low graphics and 30 fps. Rendering defaults to half the drawable
 resolution. Devices with up to 4 GiB physical RAM use a 512-pixel mipmapped texture
-limit; larger devices retain 1024 pixels. Performance and heat need wider testing.
+limit and use up to 256 pixels for detail maps and the Concept Movie loop.
+Larger devices retain the 1024-pixel limit. Performance and heat need wider testing.
 
 The iPhone 13 reporter confirmed startup, gameplay and AirPlay with test build 5
 on iOS 26.7.1. Earlier beta tests covered an iPhone 15 Pro Max and a 12.9-inch iPad
@@ -39,7 +47,7 @@ previous beta cycle. See the [1.0.12 changelog](release-notes-1.0.12.md).
 
 ## Build from source on a Mac
 
-Check out `v1.1.6`. Install the full Xcode app and iOS SDK, select its developer
+Check out `v1.1.7`. Install the full Xcode app and iOS SDK, select its developer
 tools, and install `cmake`, `ninja`, `shaderc` and `vulkan-headers` with Homebrew.
 The build uses the device arm64 SDK; simulator execution is not supported.
 
@@ -52,7 +60,7 @@ Pass the extracted dynamic framework to the builder:
 python3 tools/ios/build.py --build build/ios-release --configuration Release \
   --moltenvk /absolute/path/MoltenVK/MoltenVK/dynamic/MoltenVK.xcframework/ios-arm64/MoltenVK.framework
 python3 tools/ios/audit.py build/ios-release/pt.app
-python3 tools/ios/package.py build/ios-release/pt.app dist/P.T.PC.Port-iOS-1.1.6.ipa
+python3 tools/ios/package.py build/ios-release/pt.app dist/P.T.PC.Port-iOS-1.1.7.ipa
 ```
 
 The IPA needs to be sideloaded. `--source-cache build/macos-local-validation`
@@ -62,7 +70,7 @@ when `--configuration` is omitted. `--xcode --configure-only` generates a projec
 for developers who sign their own builds. Keep the same identifier and signing
 account when updating an existing installation.
 
-The numeric bundle build number is derived from the version (1.1.6 → 110600),
+The numeric bundle build number is derived from the version (1.1.7 → 110700),
 or explicitly set with `--build-number`. The bundle contains shaders, fonts,
 `extras.pak`, voice models and embedded MoltenVK. Original game files do not
 belong in the bundle. Mac and Android retain their own runtime selection.

@@ -75,19 +75,19 @@ std::optional<std::vector<uint8_t>> ReadTextureFile(const QarArchive& qar, const
     return qar.Read(PathCode64(name));
 }
 
-static bool LoadFtexUntraced(const QarArchive& qar, std::string_view path, FtexTexture& out);
+static bool LoadFtexUntraced(const QarArchive& qar, std::string_view path, FtexTexture& out, FtexMips mips);
 
-bool LoadFtex(const QarArchive& qar, std::string_view path, FtexTexture& out) {
+bool LoadFtex(const QarArchive& qar, std::string_view path, FtexTexture& out, FtexMips mips) {
     if (IoTraceOn()) {
         const auto start = std::chrono::steady_clock::now();
-        const bool ok = LoadFtexUntraced(qar, path, out);
+        const bool ok = LoadFtexUntraced(qar, path, out, mips);
         IoTrace("texture", path, 0, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
         return ok;
     }
-    return LoadFtexUntraced(qar, path, out);
+    return LoadFtexUntraced(qar, path, out, mips);
 }
 
-static bool LoadFtexUntraced(const QarArchive& qar, std::string_view path, FtexTexture& out) {
+static bool LoadFtexUntraced(const QarArchive& qar, std::string_view path, FtexTexture& out, FtexMips mips) {
     DataTraceFile(path);
     const std::string stem = FtexStem(path);
     auto header = mods::ReadOverride(stem + ".ftex");
@@ -114,16 +114,20 @@ static bool LoadFtexUntraced(const QarArchive& qar, std::string_view path, FtexT
     std::map<uint8_t, std::optional<std::vector<uint8_t>>> files;
     out.mips.assign(entries, {});
 #if PT_IOS || PT_BC_DECODE_TEST
-    const uint32_t max_dimension = IosTextureLimit();
+    const bool detail = !out.Srgb() && !out.Cube() && out.depth == 1 &&
+                        (stem.ends_with("_nrm") || stem.ends_with("_srm"));
+    const uint32_t max_dimension = detail ? IosDetailTextureLimit() : IosTextureLimit();
 #elif defined(__ANDROID__)
     const uint32_t max_dimension = 1024;
 #endif
-    for (uint32_t i = 0; i < entries; ++i) {
+    const uint32_t read_count = mips == FtexMips::SourceBaseOnly ? std::min(entries, 1u) : entries;
+    for (uint32_t i = 0; i < read_count; ++i) {
 #if defined(__ANDROID__) || PT_IOS || PT_BC_DECODE_TEST
         // Discard oversized mip levels before reading their streams or allocating their decoded CPU data.
         // Empty leading levels are already handled by TextureManager::Load, including all faces of a cube.
         const uint32_t level = i % out.mip_count;
-        if (std::max(out.MipWidth(level), out.MipHeight(level)) > max_dimension && level + 1 < out.mip_count) continue;
+        if (mips == FtexMips::Runtime && std::max(out.MipWidth(level), out.MipHeight(level)) > max_dimension &&
+            level + 1 < out.mip_count) continue;
 #endif
         const size_t e = 0x40 + size_t(i) * 16;
         const uint32_t offset = ReadBinary<uint32_t>(*header, e);

@@ -40,6 +40,7 @@ public:
     bool Up() const { return ready_; }
     void Sheets(ModelCache& models, bool night);
     void AddDraws(std::vector<DrawItem>& out) const;
+    void AppendOwnedMeshes(std::vector<GpuMesh*>& out) const;
 
 private:
     struct Placed {

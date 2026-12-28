@@ -23,6 +23,7 @@ void SetConceptNative(std::string name, std::vector<Vertex> vertices);
 
 bool RestoreConceptModel(std::vector<uint8_t>& glb, const std::filesystem::path& folder, std::string* error);
 
-bool ReadConceptFrames(std::istream& stream, uint64_t available, VertexAnimCache& out);
+// On successful streamed loads, the cache takes ownership of the open file.
+bool ReadConceptFrames(std::ifstream& stream, uint64_t available, VertexAnimCache& out, bool stream_blocks);
 
 }

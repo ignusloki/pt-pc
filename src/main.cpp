@@ -8095,6 +8095,15 @@ int RunGame(App& app, pt::Vfs& vfs) {
             pt::LogInfo("display: recovered Windows HDR left on by an earlier crash: {}", done ? "done" : "failed");
         }
     }
+    const auto touch_layout = [&] {
+        using Layout = pt::TouchControls::Layout;
+        if (show_settings || (ui_ready && ui.MenuOpen())) return Layout::Menu;
+        if (!game.SurvivalActive() || theater || lisa_date || freecam || photo_mode) return Layout::Game;
+        const auto& hud = game.Survival()->Hud();
+        if (hud.dead) return hud.can_retry ? Layout::Retry : Layout::Blocked;
+        if (game.SurvivalChoosing()) return Layout::Offer;
+        return Layout::Survival;
+    };
     read_display_hdr();
     bool display_focus = app.window && (SDL_GetWindowFlags(app.window) & SDL_WINDOW_INPUT_FOCUS) != 0;
     SDL_DisplayID display_id = app.window ? SDL_GetDisplayForWindow(app.window) : 0;
@@ -8756,6 +8765,10 @@ int RunGame(App& app, pt::Vfs& vfs) {
                 tick_state.Capture(game, vfx_scene);
             }
             pt::InputState state = pending_input;
+            if (g_touch) {
+                g_touch->SetLayout(touch_layout());
+                g_touch->ApplySurvivalInput(state);
+            }
             script.Apply(frame, game, state);
             game.SurvivalAgentInput(state);
             if (!theater) game.UpdateEndingSkip(ending_skip_press, ending_skip_held, step, freecam || photo_mode);
@@ -9479,7 +9492,7 @@ int RunGame(App& app, pt::Vfs& vfs) {
             ImGui_ImplSDL3_NewFrame();
             ImGui::NewFrame();
             if (g_touch) {
-                g_touch->SetMenuOpen(show_settings || (ui_ready && ui.MenuOpen()));
+                g_touch->SetLayout(touch_layout());
                 g_touch->Draw(ImGui::GetForegroundDrawList(), ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y);
             }
             if (show_debug) {
@@ -10351,10 +10364,10 @@ int main(int argc, char** argv) {
 #endif
     pt::ios_diag::Stage("engine log opened");
 #if PT_IOS && defined(PT_IOS_DIAGNOSTICS)
-    pt::LogInfo("iOS startup diagnostic 5 (AirPlay scene guards): all diagnostic logs in Documents/data/ios-diagnostics");
+    pt::LogInfo("iOS diagnostics enabled in Documents/data/ios-diagnostics");
 #endif
 #if PT_IOS
-    pt::LogInfo("iOS: mipmapped texture limit {} px (512 on devices with 4 GiB RAM or less)", pt::IosTextureLimit());
+    pt::LogInfo("iOS: mipmapped texture limit {} px, detail maps and TGS {} px", pt::IosTextureLimit(), pt::IosDetailTextureLimit());
 #endif
     if (UpdateJournalAtStart(options) == JournalAtStart::Relaunch) {
         pt::LogExit(0, "restarted after an interrupted update was undone");

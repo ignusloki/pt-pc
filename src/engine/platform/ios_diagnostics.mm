@@ -13,7 +13,9 @@
 #include <mutex>
 #include <thread>
 #include <mach/mach.h>
+#if defined(__arm64__)
 #include <mach/arm/thread_status.h>
+#endif
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
 #include <os/proc.h>
@@ -31,7 +33,8 @@ FILE* operations_file = nullptr;
 std::filesystem::path directory;
 bool stopping = false;
 std::string stage = "entering main";
-Clock::time_point started, changed;
+Clock::time_point started, changed, heartbeat_until;
+constexpr auto kHeartbeatWindow = std::chrono::seconds(180);
 std::atomic<uint64_t> frames{0}, loop_polls{0};
 std::atomic<int64_t> loop_seen_ns{0};
 std::atomic<unsigned long> memory_pressure{0};
@@ -68,6 +71,7 @@ struct Registers {
 
 Registers ReadMainRegisters() {
     Registers out;
+#if defined(__arm64__)
     arm_thread_state64_t state{};
     mach_msg_type_number_t count = ARM_THREAD_STATE64_COUNT;
     // Read only, without holding the diagnostic mutex: never suspend, signal or change the thread.
@@ -77,13 +81,15 @@ Registers ReadMainRegisters() {
         out.pc = arm_thread_state64_get_pc(state);
         out.lr = arm_thread_state64_get_lr(state);
     }
+#endif
     return out;
 }
 
 void Trace(const char* event, const Operation& op) {
-    if (!operations_file || operation_lines > 30000) return;
-    if (operation_lines++ == 30000) {
-        std::fprintf(operations_file, "Operation log capped at 30000 records; heartbeat monitoring continues.\n");
+    constexpr size_t max_lines = 45000;
+    if (!operations_file || operation_lines > max_lines) return;
+    if (operation_lines++ == max_lines) {
+        std::fprintf(operations_file, "Operation log capped at %zu records.\n", max_lines);
     } else {
         std::fprintf(operations_file, "[%.3f] %s #%llu thread=%llu main=%d kind=%s name=%s step=%s elapsed=%.3fs\n", Seconds(), event,
             static_cast<unsigned long long>(op.id), static_cast<unsigned long long>(op.thread), op.main,
@@ -115,7 +121,7 @@ void Sample(const char* kind, std::string_view note, bool clean_exit = false, Re
     // A complete last snapshot survives abrupt termination; no crash handler is required.
     FILE* state = std::fopen((directory / "last-state.tmp").c_str(), "w");
     if (state) {
-        std::fprintf(state, "P.T. iOS diagnostic 5\nmain-returned=%s\n", clean_exit ? "yes" : "no");
+        std::fprintf(state, "P.T. iOS diagnostics\nmain-returned=%s\n", clean_exit ? "yes" : "no");
         std::fputs(line, state);
     }
     for (const Operation& op : operations) {
@@ -153,6 +159,7 @@ Session::Session(const std::filesystem::path& data, const char* build) {
     for (Operation& op : operations) op.id = 0;
     stage = "entering main";
     started = changed = Clock::now();
+    heartbeat_until = started + kHeartbeatWindow;
     loop_seen_ns = NowNs();
     directory = data / "ios-diagnostics";
     std::error_code ec;
@@ -174,10 +181,14 @@ Session::Session(const std::filesystem::path& data, const char* build) {
 #else
         NSString* version = NSProcessInfo.processInfo.operatingSystemVersionString;
 #endif
-        std::fprintf(file, "P.T. iOS startup diagnostic 5 (AirPlay scene guards) | build=%s | device=%s | iOS=%s | physical-memory=%.0fMiB | main-thread=%s\n",
-            build, device.machine, version.UTF8String,
+        NSString* number = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"];
+        std::fprintf(file, "P.T. iOS diagnostics | build=%s | bundle=%s | device=%s | iOS=%s | physical-memory=%.0fMiB | main-thread=%s\n",
+            build, number.UTF8String ?: "unknown", device.machine, version.UTF8String,
             NSProcessInfo.processInfo.physicalMemory / 1048576.0, NSThread.isMainThread ? "yes" : "no");
-        std::fprintf(file, "No game content or microphone recordings are captured. Heartbeats every 0.5s for 180s. memory-pressure: 0=no notification yet, 1=normal, 2=warning, 4=critical. Main registers are queried on heartbeats only. Available-to-process is not total device free RAM.\n");
+        NSString* stamp = [NSISO8601DateFormatter stringFromDate:NSDate.date timeZone:[NSTimeZone timeZoneForSecondsFromGMT:0]
+            formatOptions:NSISO8601DateFormatWithInternetDateTime];
+        std::fprintf(file, "Session start UTC %s\n", stamp.UTF8String ?: "unknown");
+        std::fprintf(file, "No game content or microphone recordings are captured. Heartbeats every 0.5s for 180s after startup or an event, up to 1800 samples. memory-pressure: 0=no notification yet, 1=normal, 2=warning, 4=critical. Main registers are queried on heartbeats only. Available-to-process is not total device free RAM.\n");
     }
     Sample("stage", stage);
     dispatch_source_t source = dispatch_source_create(DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
@@ -192,13 +203,16 @@ Session::Session(const std::filesystem::path& data, const char* build) {
     }
     worker = std::thread([] {
         std::unique_lock lock(mutex);
-        while (!wake.wait_for(lock, std::chrono::milliseconds(500), [] { return stopping; })) {
+        // A late loop selection or a long suspension can outlast the startup
+        // window. Sleep between windows and bound writes for long sessions.
+        for (unsigned sample = 0; sample < 1800; ++sample) {
+            wake.wait(lock, [] { return stopping || Clock::now() < heartbeat_until; });
+            if (wake.wait_for(lock, std::chrono::milliseconds(500), [] { return stopping; })) break;
             lock.unlock();
             const Registers registers = ReadMainRegisters();
             lock.lock();
             if (stopping) break;
             Sample("heartbeat", "process alive", false, registers);
-            if (Clock::now() - started >= std::chrono::seconds(180)) break;
         }
     });
 }
@@ -230,12 +244,16 @@ void Stage(std::string_view name) {
     if (stage == name) return;
     stage = name;
     changed = Clock::now();
+    heartbeat_until = changed + kHeartbeatWindow;
+    wake.notify_one();
     Sample("stage", name);
 }
 
 void Event(std::string_view name) {
     std::lock_guard lock(mutex);
     if (stopping) return;
+    heartbeat_until = Clock::now() + kHeartbeatWindow;
+    wake.notify_one();
     Sample("event", name);
 }
 

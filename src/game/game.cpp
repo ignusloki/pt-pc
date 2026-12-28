@@ -2657,6 +2657,9 @@ void Game::ReleaseUnusedAssets(std::string_view why) {
     double before = 0.0;
     double budget = 0.0;
     ctx.DeviceLocalUsage(before, budget);
+#if PT_IOS && defined(PT_IOS_DIAGNOSTICS)
+    models_.Scene().Context().LogMemoryReport(std::format("{} before release", why).c_str());
+#endif
     if (tub_lisa_mesh_) {
         stages_.ForEachStage([&](Stage& stage) {
             std::erase_if(stage.draws, [&](const Stage::Draw& d) { return d.entity == nullptr && d.mesh == tub_lisa_mesh_; });
@@ -2669,6 +2672,9 @@ void Game::ReleaseUnusedAssets(std::string_view why) {
     const ModelCache::Released released = models_.ReleaseUnused();
     double after = 0.0;
     ctx.DeviceLocalUsage(after, budget);
+#if PT_IOS && defined(PT_IOS_DIAGNOSTICS)
+    models_.Scene().Context().LogMemoryReport(std::format("{} after release", why).c_str());
+#endif
     LogInfo("models: {}: released {} models ({:.0f} MB of meshes) and {} textures ({:.0f} MB); device local {:.0f} -> {:.0f} of {:.0f} MB, {} materials", why,
             released.models, static_cast<double>(released.mesh_bytes) / 1048576.0, released.textures,
             static_cast<double>(released.texture_bytes) / 1048576.0, before / 1048576.0, after / 1048576.0, budget / 1048576.0,

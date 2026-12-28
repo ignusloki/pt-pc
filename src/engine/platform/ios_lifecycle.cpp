@@ -29,7 +29,10 @@ IosLifecycle::~IosLifecycle() {
 #if PT_IOS
     if (active_lifecycle == this) active_lifecycle = nullptr;
 #endif
-    if (watching_) SDL_RemoveEventWatch(Watch, this);
+    if (watching_) {
+        SDL_RemoveEventWatch(Watch, this);
+        background_.store(false);
+    }
 }
 bool SDLCALL IosLifecycle::Watch(void* userdata, SDL_Event* event) {
     auto& self = *static_cast<IosLifecycle*>(userdata);
@@ -38,18 +41,20 @@ bool SDLCALL IosLifecycle::Watch(void* userdata, SDL_Event* event) {
         ios_diag::Event("iOS low-memory notification");
         break;
     case SDL_EVENT_WILL_ENTER_BACKGROUND:
-    case SDL_EVENT_DID_ENTER_BACKGROUND:
+    case SDL_EVENT_DID_ENTER_BACKGROUND: {
+        const bool entering = !background_.exchange(true);
         ios_diag::Event("entering background");
-        if (!self.background_.exchange(true) && self.suspend_) self.suspend_();
+        if (entering && self.suspend_) self.suspend_();
         break;
+    }
     case SDL_EVENT_WILL_ENTER_FOREGROUND:
         ios_diag::Event("will enter foreground");
-        self.background_.store(true);
+        background_.store(true);
         break;
     case SDL_EVENT_DID_ENTER_FOREGROUND:
         ios_diag::Event("did enter foreground");
         self.resumed_.store(true);
-        self.background_.store(false);
+        background_.store(false);
         break;
     default: break;
     }

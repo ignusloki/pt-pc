@@ -29,6 +29,9 @@
 #include "engine/core/resource_path.h"
 #include "engine/fs/mods.h"
 #include "engine/fs/vfs.h"
+#include "engine/platform/ios_diagnostics.h"
+#include "engine/platform/ios_lifecycle.h"
+#include "engine/platform/ios_memory.h"
 #include "engine/platform/os.h"
 #include "engine/platform/settings.h"
 #include "engine/render/gpu_types.h"
@@ -43,6 +46,12 @@
 
 namespace pt::game {
 namespace {
+
+#if PT_IOS || PT_BC_DECODE_TEST
+constexpr bool kStreamConcept = true;
+#else
+constexpr bool kStreamConcept = false;
+#endif
 
 constexpr const char* kOpenSetGlbPath = "models/open_set_v015.glb";
 constexpr const char* kOpenSetLightsPath = "open_set_lights_v003.json";
@@ -443,7 +452,7 @@ bool LoadVertexAnimCache(const std::filesystem::path& path, VertexAnimCache& out
     };
     if (!out.vertex_count || !out.frame_count) return reject();
     if (packed) {
-        if (ReadConceptFrames(stream, available, out)) return true;
+        if (ReadConceptFrames(stream, available, out, kStreamConcept)) return true;
         if (error) *error = "damaged PTVAC002 payload";
         out = VertexAnimCache{};
         return false;
@@ -540,9 +549,9 @@ void VertexAnimCache::SampleFrame(float frame, std::vector<Vertex>& dst, const s
         }
         return;
     }
-    const size_t stride = static_cast<size_t>(vertex_count) * 6u;
-    const float* d0 = frames.data() + static_cast<size_t>(f0) * stride;
-    const float* d1 = frames.data() + static_cast<size_t>(f1) * stride;
+    const float* d0 = FrameData(f0);
+    const float* d1 = alpha <= 1e-4f || f0 == f1 ? d0 : FrameData(f1);
+    if (!d0 || !d1) return;
 
     for (uint32_t i = 0; i < vertex_count; ++i) {
         const size_t o = static_cast<size_t>(i) * 6u;
@@ -1636,6 +1645,7 @@ bool ConceptLoop::Start(bool from_ng3_door) {
         BeginEndSetAsyncPreload();
     }
     game_.Effects().CallFadeIn(0.8f);
+    ios_diag::Stage("TGS: gameplay started");
     LogInfo("concept: started Concept Movie loop (from_ng3_door={}) [preloaded={}]", from_ng3_door ? 1 : 0, main_section_.ready ? 1 : 0);
     return true;
 }
@@ -1712,6 +1722,7 @@ void ConceptLoop::Stop() {
     big_zoom_target_ = 2.0f;
     lean_zoom_ = 0.0f;
     const double stop_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - stop_t0).count();
+    ios_diag::Stage("TGS: stopped");
     LogInfo("concept: stopped Concept Movie loop ({:.2f} ms)", stop_ms);
 }
 
@@ -2789,6 +2800,22 @@ public:
     }
 
     const json::Value& Doc() const { return doc_; }
+    // BuildMaterials already registered the images. Only vertex/index buffer
+    // views are needed by the render thread, including for collision geometry.
+    void KeepGeometryOnly() {
+        const auto* accessors = doc_.Find("accessors");
+        if (!accessors) {
+            bin_ = {};
+            return;
+        }
+        for (const auto& acc : accessors->array) {
+            const int index = static_cast<int>(acc.Number("bufferView", -1));
+            if (index < 0 || geometry_.contains(index)) continue;
+            if (auto view = BufferView(index)) geometry_.try_emplace(index, view->begin(), view->end());
+        }
+        bin_ = {};
+    }
+
     const std::vector<FmdlMaterial>& Materials() const { return materials_; }
     bool IsEmissiveMaterial(uint32_t idx) const { return idx < is_emissive_.size() && is_emissive_[idx]; }
     bool IsGlowClipMaterial(uint32_t idx) const { return idx < is_glow_clip_.size() && is_glow_clip_[idx]; }
@@ -2991,12 +3018,17 @@ public:
 
 private:
     std::optional<std::span<const uint8_t>> BufferView(int bv_idx) const {
+        if (bin_.empty()) {
+            const auto it = geometry_.find(bv_idx);
+            if (it == geometry_.end()) return std::nullopt;
+            return std::span<const uint8_t>(it->second);
+        }
         const json::Value* bvs = doc_.Find("bufferViews");
         const json::Value* bv = (bvs && bv_idx >= 0) ? bvs->At(static_cast<size_t>(bv_idx)) : nullptr;
         if (!bv) return std::nullopt;
         const size_t off = static_cast<size_t>(bv->Number("byteOffset", 0.0));
         const size_t len = static_cast<size_t>(bv->Number("byteLength", 0.0));
-        if (off + len > bin_.size()) return std::nullopt;
+        if (off > bin_.size() || len > bin_.size() - off) return std::nullopt;
         return bin_.subspan(off, len);
     }
 
@@ -3844,6 +3876,7 @@ private:
     SetGlbKind kind_ = SetGlbKind::EndSet;
     json::Value doc_;
     std::span<const uint8_t> bin_;
+    std::unordered_map<int, std::vector<uint8_t>> geometry_;
     std::vector<FmdlMaterial> materials_;
     std::vector<bool> is_emissive_;
     std::vector<bool> is_glow_clip_;
@@ -3886,6 +3919,10 @@ struct ConceptLoop::ParsedSet {
         if (!set->reader.Parse(set->bytes, set->key_prefix, textures, kind)) {
             LogWarn("concept: failed to parse set {}", pt::os::PathToUtf8(full));
             return nullptr;
+        }
+        if constexpr (kStreamConcept) {
+            set->reader.KeepGeometryOnly();
+            std::vector<uint8_t>().swap(set->bytes);
         }
         return set;
     }
@@ -5961,7 +5998,7 @@ struct ConceptLoop::PreloadState {
     std::unordered_set<std::string> already_uploaded_tex;
 
     using Image = TextureManager::DecodedModImage;
-    static constexpr size_t kImageWindow = 16;
+    static constexpr size_t kImageWindow = kStreamConcept ? 4 : 16;
     std::array<std::optional<Image>, kImageWindow> decoded;
     std::mutex image_mutex;
     std::condition_variable image_space;
@@ -5969,19 +6006,35 @@ struct ConceptLoop::PreloadState {
     size_t texture_count = 0;
     std::atomic<bool> cancelled{false};
 
+    // Worker only. Pause between jobs so a set can release its temporary GLB first.
+    // CancelDecode wakes this wait even if iOS never sends another foreground event.
+    bool WaitForForeground() {
+#if PT_IOS || PT_BC_DECODE_TEST
+        if (IosLifecycle::Background()) {
+            ios_diag::Scope pause("concept-pause", "waiting for foreground");
+            std::unique_lock lock(image_mutex);
+            while (!cancelled && IosLifecycle::Background()) {
+                image_space.wait_for(lock, std::chrono::milliseconds(100));
+            }
+        }
+#endif
+        return !cancelled;
+    }
+
     void RunJobs(const std::vector<std::function<void()>>& jobs, unsigned max_threads) {
         const unsigned hw = std::clamp(std::thread::hardware_concurrency(), 2u, max_threads + 1) - 1;
         std::atomic<size_t> next{0};
         std::vector<std::thread> pool;
         for (size_t t = 0; t < std::min<size_t>(hw, jobs.size()); ++t) {
             pool.emplace_back([&] {
-                for (size_t i; !cancelled && (i = next.fetch_add(1)) < jobs.size();) jobs[i]();
+                for (size_t i; (i = next.fetch_add(1)) < jobs.size() && WaitForForeground();) jobs[i]();
             });
         }
         for (auto& thread : pool) thread.join();
     }
 
     ParsedAnimProp ReadAnimProp(const AnimSpec& spec) const {
+        ios_diag::Scope trace("concept-animation", spec.name);
         const auto text = ReadTextFile(spec.manifest_full);
         if (!text) return {};
         ParsedAnimProp item;
@@ -6001,12 +6054,14 @@ struct ConceptLoop::PreloadState {
 
         const std::filesystem::path model_full = spec.manifest_full.parent_path() / pt::os::PathFromUtf8(item.manifest_doc.String("model"));
         const std::filesystem::path vac_full = spec.manifest_full.parent_path() / pt::os::PathFromUtf8(item.manifest_doc.String("vertex_cache"));
-        const auto glb_bytes = ReadModelFile(model_full);
+        auto glb_bytes = ReadModelFile(model_full);
         if (!glb_bytes) return {};
         item.asset_key = cache_scope.empty() ? ("/Assets/concept/" + model_rel)
                                              : ("/Assets/concept/" + cache_scope + "::" + model_rel);
         item.parsed = std::make_shared<FmdlModel>();
         if (!LoadGltfModel(*glb_bytes, item.asset_key, nullptr, *item.parsed, &err)) return {};
+        glb_bytes.reset();
+        trace.Step("animation cache");
         if (!native_fmdl.empty() && has_hsh_native_mat) {
             for (FmdlMaterial& pm : item.parsed->materials) {
                 const std::string orig_name = pm.name;
@@ -6049,6 +6104,9 @@ struct ConceptLoop::PreloadState {
     }
 
     void DecodeTextures(const std::vector<std::string>& paths, unsigned max_threads) {
+#if PT_IOS && defined(PT_IOS_DIAGNOSTICS)
+        ios_diag::Event(std::format("TGS: processing {} texture paths at up to {} px", paths.size(), texture_limit));
+#endif
         const unsigned hw = std::clamp(std::thread::hardware_concurrency(), 1u, max_threads);
         const size_t count = std::min<size_t>(hw, paths.size());
         std::atomic<size_t> next{0};
@@ -6062,8 +6120,8 @@ struct ConceptLoop::PreloadState {
                     {
                         std::unique_lock lock(image_mutex);
                         image_space.wait(lock, [&] { return cancelled || i < tex_cursor + kImageWindow; });
-                        if (cancelled) return;
                     }
+                    if (!WaitForForeground()) return;
                     Image image;
                     const bool ok = TextureManager::DecodeModImageAsync(paths[i], image, texture_limit);
                     std::lock_guard lock(image_mutex);
@@ -6133,7 +6191,9 @@ void ConceptLoop::CancelAsyncPreload() {
 uint32_t ConceptLoop::TextureLimit() const {
     double used = 0.0, budget = 0.0;
     models_.Scene().Gpu().DeviceLocalUsage(used, budget);
-#if defined(__ANDROID__) || PT_IOS
+#if PT_IOS || PT_BC_DECODE_TEST
+    const uint32_t ceiling = IosDetailTextureLimit();
+#elif defined(__ANDROID__)
     // Mobile GPUs share memory with the rest of the app.
     constexpr uint32_t ceiling = 1024u;
 #else
@@ -6152,6 +6212,7 @@ void ConceptLoop::BeginAsyncPreload() {
     if (main_section_.ready && end_section_.ready) return;
     if (preload_) return;
 
+    ios_diag::Stage("TGS: preparing source meshes");
     LoadConceptNatives(vfs_);
     preload_ = std::make_unique<PreloadState>();
     PreloadState* st = preload_.get();
@@ -6241,6 +6302,7 @@ void ConceptLoop::BeginAsyncPreload() {
         std::vector<std::function<void()>> jobs;
         for (size_t i = 0; i < static_specs.size(); ++i) {
             jobs.push_back([&, i] {
+                ios_diag::Scope trace("concept-model", static_specs[i].rel);
                 const auto bytes = ReadModelFile(static_specs[i].full);
                 auto parsed = std::make_shared<FmdlModel>();
                 std::string err;
@@ -6250,6 +6312,7 @@ void ConceptLoop::BeginAsyncPreload() {
         for (size_t i = 0; i < set_specs.size(); ++i) {
             jobs.push_back([&, i] {
                 const SetSpec& spec = set_specs[i];
+                ios_diag::Scope trace("concept-set", spec.rel);
                 sets[i] = ParsedSet::Read(spec.full, ParsedSet::KeyPrefix(spec.rel, spec.kind, spec.rel == kSwarmDecalsGlbPath), true, spec.kind);
             });
         }
@@ -6338,7 +6401,12 @@ void ConceptLoop::BeginAsyncPreload() {
             }
 
         });
-        st->RunJobs(jobs, 8);
+        // A restored GLB alone can exceed 100 MiB, before decoding its images.
+        // Avoid holding several such temporaries on top of the resident scene.
+        const unsigned workers = kStreamConcept ? (st->texture_limit <= 512 ? 1u : 2u) : 8u;
+        ios_diag::Stage("TGS: loading sets, props and audio");
+        st->RunJobs(jobs, workers);
+        if (!st->WaitForForeground()) return;
         for (size_t i = 0; i < sets.size(); ++i) {
             if (sets[i]) st->sets[set_specs[i].rel] = std::move(sets[i]);
         }
@@ -6349,7 +6417,9 @@ void ConceptLoop::BeginAsyncPreload() {
             if (item.ok) st->anim_props.push_back(std::move(item));
         }
         const double read_ms = elapsed();
-        st->DecodeTextures(st->TextureList(), 8);
+        ios_diag::Stage("TGS: decoding textures");
+        st->DecodeTextures(st->TextureList(), kStreamConcept ? 2 : 8);
+        ios_diag::Stage("TGS: texture decoding finished");
 
         LogInfo("concept: async preload worker finished in {:.1f} ms, the files in {:.1f} ms ({} textures, {} static glbs, {} anim props, {} audio clips)",
                 elapsed(), read_ms, st->texture_count, st->static_glbs.size(), st->anim_props.size(), st->decoded_audio.size());
@@ -6397,13 +6467,16 @@ void ConceptLoop::BeginEndSetAsyncPreload() {
 
     st->worker = std::thread([st, end_path, anim_specs = std::move(anim_specs)]() {
         const auto t0 = std::chrono::steady_clock::now();
+        if (!st->WaitForForeground()) return;
         if (auto set = ParsedSet::Read(end_path, ParsedSet::KeyPrefix(kEndSetGlbPath, SetGlbKind::EndSet, false), true, SetGlbKind::EndSet)) {
             st->sets[kEndSetGlbPath] = std::move(set);
         }
         for (const auto& spec : anim_specs) {
+            if (!st->WaitForForeground()) return;
             if (auto item = st->ReadAnimProp(spec); item.ok) st->anim_props.push_back(std::move(item));
         }
-        st->DecodeTextures(st->TextureList(), 4);
+        if (!st->WaitForForeground()) return;
+        st->DecodeTextures(st->TextureList(), kStreamConcept ? 2 : 4);
 
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         LogInfo("concept: async end-set preload worker finished in {:.1f} ms ({} textures, {} anim props)",
@@ -6436,7 +6509,14 @@ bool ConceptLoop::StepAsyncPreload(double budget_ms) {
         for (;;) {
             PreloadState::Image image;
             if (!st->TakeImage(image)) break;
-            if (!image.levels.empty()) models_.Textures().UploadDecodedModImage(image);
+            if (!image.levels.empty() && !models_.Textures().UploadDecodedModImage(image)) {
+                LogWarn("concept: texture upload failed for {}", image.key);
+            }
+#if PT_IOS && defined(PT_IOS_DIAGNOSTICS)
+            if (st->tex_cursor == 1 || st->tex_cursor % 32 == 0) {
+                ios_diag::Event(std::format("TGS: processed {} texture paths", st->tex_cursor));
+            }
+#endif
             if (over_budget()) return false;
         }
     }
@@ -6470,6 +6550,7 @@ bool ConceptLoop::StepAsyncPreload(double budget_ms) {
             fig1c_tables_loaded_ = true;
         }
         st->stage = 2;
+        ios_diag::Stage("TGS: uploading models");
         if (over_budget()) return false;
     }
 
@@ -6489,6 +6570,7 @@ bool ConceptLoop::StepAsyncPreload(double budget_ms) {
         st->static_glbs.clear();
         st->static_glbs.shrink_to_fit();
         st->stage = 3;
+        ios_diag::Stage("TGS: uploading animated props");
         if (over_budget()) return false;
     }
 
@@ -6548,6 +6630,7 @@ bool ConceptLoop::StepAsyncPreload(double budget_ms) {
     }
 
     if (st->stage == 4) {
+        ios_diag::Stage("TGS: assembling ending set");
         if (st->end_set_only) {
             auto saved_statics = std::move(statics_);
             auto saved_props = std::move(props_);
@@ -6593,6 +6676,7 @@ bool ConceptLoop::StepAsyncPreload(double budget_ms) {
     }
 
     if (st->stage == 5) {
+        ios_diag::Stage("TGS: assembling opening set");
         statics_.clear();
         props_.clear();
         prop_by_name_.clear();
@@ -6608,6 +6692,7 @@ bool ConceptLoop::StepAsyncPreload(double budget_ms) {
     }
 
     if (st->stage == 6) {
+        ios_diag::Stage("TGS: assembling corridor");
         set_1e_loaded_ = LoadSet1E(kSet1EGlbPath, st->main_next_lid);
         swarm_decals_loaded_ = LoadSwarmDecals(kSwarmDecalsGlbPath);
         LoadSwarm();
@@ -6616,6 +6701,7 @@ bool ConceptLoop::StepAsyncPreload(double budget_ms) {
     }
 
     if (st->stage == 7) {
+        ios_diag::Stage("TGS: assembling toy set");
         toy_set_loaded_ = LoadToySet(kToySetGlbPath, kToySetLightsPath, st->main_next_lid);
         st->stage = 8;
         return false;
@@ -6626,6 +6712,7 @@ bool ConceptLoop::StepAsyncPreload(double budget_ms) {
         parsed_models_.clear();
         st->stage = 9;
         CancelAsyncPreload();
+        ios_diag::Stage("TGS: preload complete");
         LogInfo("concept: async preload complete (main_props={}, end_props={}, preloaded_anim={})",
                 main_section_.props.size(), end_section_.props.size(), preloaded_props_.size());
         return true;

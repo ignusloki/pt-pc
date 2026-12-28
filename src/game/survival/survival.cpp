@@ -15,6 +15,7 @@
 #include "engine/platform/input.h"
 #include "engine/render/camera.h"
 #include "engine/render/model_cache.h"
+#include "engine/render/scene_renderer.h"
 #include "game/game.h"
 #include "game/game_objects.h"
 #include "game/gimmick_animation.h"
@@ -405,7 +406,25 @@ void SurvivalNight::ScriptAction(const std::string& a, uint32_t& pressed) {
     }
 }
 
-SurvivalNight::~SurvivalNight() = default;
+SurvivalNight::~SurvivalNight() {
+    // The procedural meshes survive retries. Release their buffers together
+    // before the renderer shuts down. Cached models and glow shells borrow buffers.
+    const auto& m = models_;
+    std::vector<GpuMesh*> batch;
+    for (GpuMesh* mesh : {m.ammo_box.get(), m.medkit.get(), m.flash.get(), m.tracer.get(), m.casing.get(), m.shell.get(),
+                          m.pipe.get(), m.flare.get(), m.flare_tip.get(), m.fuse_box.get(), m.fuse_lever.get(),
+                          m.fuse_lamp_out.get(), m.fuse_lamp_on.get(), m.radio.get(), m.photo_piece.get(), m.lantern.get(),
+                          m.lantern_broken.get(), m.door_frame.get(), m.door_leaf.get(), m.door_dark.get(), m.wound.get(),
+                          m.droplet.get(), m.hole.get(), m.spark.get(), m.loader.get(), m.loader_round.get(),
+                          m.chamber_round.get(), m.lens_glow.get(), m.armory_wall.get(), m.backdrop.get()}) {
+        if (mesh) batch.push_back(mesh);
+    }
+    for (const auto& mesh : m.pipe_halves) if (mesh) batch.push_back(mesh.get());
+    for (const auto& mesh : m.blood) if (mesh) batch.push_back(mesh.get());
+    for (const auto& mesh : m.owned) if (mesh) batch.push_back(mesh.get());
+    city_.AppendOwnedMeshes(batch);
+    game_.Models().Scene().DestroyBatch(batch);
+}
 
 uint32_t SurvivalNight::PlanSeed(int wave, uint32_t stream) const {
     uint32_t h = night_seed_ ^ 0x6E164Bu ^ (static_cast<uint32_t>(wave) * 0x9E3779B9u) ^ (stream * 0x85EBCA6Bu);

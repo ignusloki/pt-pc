@@ -12,15 +12,21 @@ int main() {
             SDL_Event event{}; event.type = type;
             assert(SDL_PushEvent(&event));
         };
+        const auto worker_background = [] {
+            bool background = false;
+            std::thread worker([&] { background = pt::IosLifecycle::Background(); });
+            worker.join();
+            return background;
+        };
         send(SDL_EVENT_WILL_ENTER_BACKGROUND);
         // The watch must drain GPU work synchronously, without waiting for SDL_PollEvent.
-        assert(lifecycle.Background() && drained == 1);
+        assert(worker_background() && drained == 1);
         send(SDL_EVENT_DID_ENTER_BACKGROUND);
         assert(lifecycle.Background() && drained == 1);
         send(SDL_EVENT_WILL_ENTER_FOREGROUND);
-        assert(lifecycle.Background() && !lifecycle.TakeResume());
+        assert(worker_background() && !lifecycle.TakeResume());
         send(SDL_EVENT_DID_ENTER_FOREGROUND);
-        assert(!lifecycle.Background() && lifecycle.TakeResume() && !lifecycle.TakeResume());
+        assert(!worker_background() && lifecycle.TakeResume() && !lifecycle.TakeResume());
         send(SDL_EVENT_WILL_ENTER_BACKGROUND);
         assert(drained == 2);
 #if PT_IOS
@@ -33,8 +39,11 @@ int main() {
         pt::PumpIosLoadingEvents();
         foreground.join();
         assert(!lifecycle.Background() && lifecycle.TakeResume());
+        send(SDL_EVENT_WILL_ENTER_BACKGROUND);
 #endif
+        assert(worker_background());
     }
+    assert(!pt::IosLifecycle::Background());
     SDL_Event event{}; event.type = SDL_EVENT_DID_ENTER_FOREGROUND;
     assert(SDL_PushEvent(&event)); // watcher was removed before its state was destroyed
     SDL_Quit();

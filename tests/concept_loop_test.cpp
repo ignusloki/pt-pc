@@ -400,9 +400,11 @@ void TestPackedAnimation(const std::filesystem::path& tmp) {
     std::string error;
     Check(pt::game::LoadVertexAnimCache(path, vac, &error) && vac.Valid(), "packed animation loads");
     if (vac.Valid()) {
+        std::vector<pt::Vertex> base(3), sampled;
         const auto is_at = [&](int frame, int vertex, glm::vec3 position, glm::vec3 normal) {
-            const float* v = vac.frames.data() + (frame * 3 + vertex) * 6;
-            return glm::length(glm::vec3(v[0], v[1], v[2]) - position) < 1e-4f && glm::length(glm::vec3(v[3], v[4], v[5]) - normal) < 1e-4f;
+            vac.SampleFrame(static_cast<float>(frame), sampled, base);
+            return sampled.size() == base.size() && glm::length(sampled[vertex].position - position) < 1e-4f &&
+                   glm::length(sampled[vertex].normal - normal) < 1e-4f;
         };
         Check(is_at(0, 0, {0.0f, 0.0f, 0.0f}, {0, 0, 1}) && is_at(1, 0, {0.2f, 0.0f, -0.2f}, {0, 0, 1}), "a vertex of its own");
         Check(is_at(0, 1, {1.0f, 0.0f, 0.0f}, {0, 1, 0}) && is_at(1, 1, {1.1f, 0.0f, 0.0f}, {0, 1, 0}), "a vertex on the game's under one bone");
@@ -419,6 +421,55 @@ void TestPackedAnimation(const std::filesystem::path& tmp) {
     damaged[damaged.size() - 6] ^= 0x55;
     write(damaged);
     Check(!pt::game::LoadVertexAnimCache(path, vac, &error) && !vac.Valid(), "a damaged packed animation");
+}
+
+void TestStreamedAnimation(const std::filesystem::path& tmp) {
+    // Two full blocks and a partial one. The first delta in every block is absolute.
+    std::vector<uint8_t> payload;
+    for (float v : {0.0f, 0.0f, 0.0f, 0.25f}) Append(payload, v);
+    for (uint32_t v : {3u, 0u, 0u}) Append(payload, v);
+    for (uint32_t first : {0u, 3u, 6u}) {
+        const uint32_t n = first == 6 ? 1 : 3;
+        std::vector<uint8_t> raw(10 * n);
+        for (uint32_t f = 0; f < n; ++f) raw[f] = static_cast<uint8_t>(8 * (f ? 1 : first));
+        uLongf length = compressBound(raw.size());
+        std::vector<uint8_t> bytes(length);
+        Check(compress(bytes.data(), &length, raw.data(), raw.size()) == Z_OK, "compress animation block");
+        Append(payload, static_cast<uint32_t>(length));
+        payload.insert(payload.end(), bytes.begin(), bytes.begin() + length);
+    }
+    const auto path = tmp / "streamed.vac";
+    pt::game::VertexAnimCache expanded, streamed;
+    auto decode = [&](pt::game::VertexAnimCache& cache, bool stream) {
+        cache.vertex_count = 1;
+        cache.frame_count = 7;
+        // The payload in a real file begins after the common VAC header.
+        {
+            std::ofstream output(path, std::ios::binary);
+            output.write(std::string(48, '\0').data(), 48);
+            output.write(reinterpret_cast<const char*>(payload.data()), static_cast<std::streamsize>(payload.size()));
+        }
+        std::ifstream input(path, std::ios::binary);
+        input.seekg(48);
+        const bool ok = pt::game::ReadConceptFrames(input, payload.size(), cache, stream);
+        Check(input.is_open() == !(ok && stream), "only successful streamed loads take ownership of the file");
+        return ok;
+    };
+    Check(decode(expanded, false) && expanded.Valid(), "load full animation");
+    Check(decode(streamed, true) && streamed.Valid() && streamed.frames.empty(), "load indexed animation");
+    std::vector<pt::Vertex> base(1), a, b;
+    for (float t : {0.0f, 1.25f, 2.5f, 3.0f, 4.75f, 5.5f, 6.0f, 5.75f, 4.0f, 3.0f, 2.75f, 1.5f, 4.5f, 3.25f, 0.0f}) {
+        expanded.SampleFrame(t, a, base);
+        streamed.SampleFrame(t, b, base);
+        Check(a.size() == 1 && b.size() == 1 && a[0].position == b[0].position && b[0].position.x == t &&
+              a[0].normal == b[0].normal && a[0].tangent == b[0].tangent, "streamed seek and boundary interpolation");
+    }
+    streamed = {};
+    payload.back() ^= 0x55;
+    pt::game::VertexAnimCache damaged;
+    Check(!decode(damaged, true) && !damaged.Valid(), "reject a corrupt final block before sampling");
+    payload.pop_back();
+    Check(!decode(damaged, true) && !damaged.Valid(), "reject a truncated final block before sampling");
 }
 
 std::vector<uint8_t> RestorableModel(const char* native) {
@@ -491,6 +542,7 @@ int main() {
     TestContentResolution(tmp);
     TestLoopBrowserEntry();
     TestVertexAnimCache(tmp);
+    TestStreamedAnimation(tmp);
     TestPackedAnimation(tmp);
     TestRestoredModel(tmp);
     TestSweptSurface(tmp);

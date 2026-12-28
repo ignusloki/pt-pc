@@ -24,9 +24,9 @@
 namespace pt {
 namespace {
 
-uint32_t ModelImageLimit() {
+uint32_t ModelImageLimit([[maybe_unused]] std::string_view stem) {
 #if PT_IOS || PT_BC_DECODE_TEST
-    return IosTextureLimit();
+    return stem.starts_with("/Assets/concept/") ? IosDetailTextureLimit() : IosTextureLimit();
 #else
     return kMaxImageDimension;
 #endif
@@ -305,10 +305,15 @@ uint32_t TextureManager::Create(const std::string& name, gpu::Format format, std
     if (mips.empty() || (images_.size() >= kMaxTextures && (free_.empty() || cube))) {
         return kWhite;
     }
-#if defined(__ANDROID__) || PT_IOS
+#if defined(__ANDROID__) || PT_IOS || PT_BC_DECODE_TEST
     // Keep the mobile ceiling for assets loaded outside the Concept preloader.
-    if (name.starts_with("/Assets/concept/")) {
-        while (mips.size() > 1 && std::max(mips.front().width, mips.front().height) > 1024u) {
+    if (layers == 1 && name.starts_with("/Assets/concept/")) {
+#if defined(__ANDROID__)
+        constexpr uint32_t ceiling = 1024u;
+#else
+        const uint32_t ceiling = IosDetailTextureLimit();
+#endif
+        while (mips.size() > 1 && std::max(mips.front().width, mips.front().height) > ceiling) {
             mips = mips.subspan(1);
         }
     }
@@ -690,7 +695,7 @@ uint32_t TextureManager::LoadModImage(const QarArchive& qar, const std::string& 
     std::vector<std::vector<uint8_t>> levels;
     uint32_t width = 0, height = 0;
     std::string error;
-    if (!DecodeImageMips(png, srgb, ModelImageLimit(), levels, width, height, error, alpha_cov)) {
+    if (!DecodeImageMips(png, srgb, ModelImageLimit(stem), levels, width, height, error, alpha_cov)) {
         LogWarn("mods: {}.png ignored: {}", stem, error);
         return kWhite;
     }
@@ -742,7 +747,7 @@ void TextureManager::PreloadModImages(const QarArchive& qar, std::span<const std
     ParallelChunks(jobs.size(), jobs.size(), [&](size_t, size_t begin, size_t end) {
         for (size_t i = begin; i < end; ++i) {
             Job& j = jobs[i];
-            j.ok = DecodeImageMips(j.png, j.srgb, ModelImageLimit(), j.levels, j.width, j.height, j.error, j.alpha_cov);
+            j.ok = DecodeImageMips(j.png, j.srgb, ModelImageLimit(j.stem), j.levels, j.width, j.height, j.error, j.alpha_cov);
         }
     });
     for (Job& j : jobs) {
@@ -762,6 +767,7 @@ void TextureManager::PreloadModImages(const QarArchive& qar, std::span<const std
 }
 
 bool TextureManager::DecodeModImageAsync(const std::string& path, DecodedModImage& out, uint32_t max_size) {
+    ios_diag::Scope diagnostic("texture-decode", path);
     const std::string stem = FtexStem(path);
     if (stem.empty()) return false;
     auto png = mods::ReadOverride(stem + ".png");
@@ -772,10 +778,17 @@ bool TextureManager::DecodeModImageAsync(const std::string& path, DecodedModImag
     out.srgb = !data_name;
     const bool alpha_cov = stem.ends_with("_acov");
     std::string error;
-    if (!DecodeImageMips(*png, out.srgb, ModelImageLimit(), out.levels, out.width, out.height, error, alpha_cov)) {
+#if PT_IOS && defined(PT_IOS_DIAGNOSTICS)
+    diagnostic.Step(std::format("decode {} bytes, limit {} px", png->size(), ModelImageLimit(stem)));
+#endif
+    if (!DecodeImageMips(*png, out.srgb, ModelImageLimit(stem), out.levels, out.width, out.height, error, alpha_cov)) {
+        diagnostic.Step(error);
         return false;
     }
     LimitLevels(out.levels, out.width, out.height, max_size);
+#if PT_IOS && defined(PT_IOS_DIAGNOSTICS)
+    diagnostic.Step(std::format("ready {}x{}", out.width, out.height));
+#endif
     return true;
 }
 

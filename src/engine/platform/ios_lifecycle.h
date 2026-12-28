@@ -18,12 +18,13 @@ public:
     IosLifecycle(const IosLifecycle&) = delete;
     IosLifecycle& operator=(const IosLifecycle&) = delete;
     bool Watching() const { return watching_; }
-    bool Background() const { return background_.load(); }
+    // The app has one lifecycle. Workers can read this without retaining the SDL watch.
+    static bool Background() { return background_.load(); }
     bool TakeResume() { return resumed_.exchange(false); }
 private:
     static bool SDLCALL Watch(void* userdata, SDL_Event* event);
     std::function<void()> suspend_;
-    std::atomic<bool> background_{false};
+    inline static std::atomic<bool> background_{false};
     std::atomic<bool> resumed_{false};
     bool watching_ = false;
 };

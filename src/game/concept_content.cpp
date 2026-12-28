@@ -275,7 +275,8 @@ bool RestorePicture(Glb& glb, const json::Value& part) {
     Picture from;
     if (const std::string path = part.String("texture"); !path.empty()) {
         FtexTexture ftex;
-        if (!g_textures || !LoadFtex(*g_textures, path, ftex) || !DecodeFtexLevel(ftex, 0, from.rgba)) {
+        // The picture deltas reference the original base image, even on devices that upload smaller mips.
+        if (!g_textures || !LoadFtex(*g_textures, path, ftex, FtexMips::SourceBaseOnly) || !DecodeFtexLevel(ftex, 0, from.rgba)) {
             LogWarn("concept: {} is not in this copy of the game", path);
             return false;
         }
@@ -419,74 +420,152 @@ bool RestoreConceptModel(std::vector<uint8_t>& bytes, const std::filesystem::pat
     return true;
 }
 
-bool ReadConceptFrames(std::istream& stream, uint64_t available, VertexAnimCache& out) {
-    struct {
+// Each PTVAC002 block starts with an absolute pose followed by temporal deltas.
+// On mobile keep a file index, the current block, its running deltas and two
+// poses. Inactive animations need no resident block data before playback.
+struct PackedConceptFrames {
+    struct Header {
         float origin[3];
         float step;
         uint32_t block, native_size, native_stored;
-    } head;
+    } head{};
+    size_t vertices = 0;
+    std::vector<NativePart> parts;
+    std::vector<uint16_t> now;
+
+    void Advance(std::span<const uint8_t> raw, size_t frames, size_t f) {
+        const size_t plane = frames * vertices;
+        for (size_t c = 0; c < 5; ++c) {
+            const uint8_t* lo = raw.data() + (c * 2 * frames + f) * vertices;
+            const uint8_t* hi = lo + plane;
+            uint16_t* value = now.data() + c * vertices;
+            uint16_t before = 0;
+            for (size_t v = 0; v < vertices; ++v) {
+                const uint32_t z = lo[v] | static_cast<uint32_t>(hi[v]) << 8;
+                const auto delta = static_cast<uint16_t>((z >> 1) ^ (0u - (z & 1u)));
+                before = value[v] = static_cast<uint16_t>((f ? value[v] : before) + delta);
+            }
+        }
+    }
+
+    void Expand(float* frame, size_t index) const {
+        const auto normal = [&](size_t v) {
+            const auto u = static_cast<int16_t>(now[3 * vertices + v]);
+            return u > 2047 ? glm::vec3(0.0f) : OctahedralNormal(u, static_cast<int16_t>(now[4 * vertices + v]));
+        };
+        for (size_t v = 0; v < vertices; ++v) {
+            float* to = frame + v * 6;
+            for (size_t c = 0; c < 3; ++c) to[c] = head.origin[c] + head.step * now[c * vertices + v];
+            const glm::vec3 n = normal(v);
+            std::memcpy(to + 3, &n, sizeof(n));
+        }
+        for (const NativePart& part : parts) {
+            const float* matrices = part.matrices.data() + index * part.bones * kMatrixFloats;
+            for (size_t i = 0; i < part.map.size(); ++i) {
+                if (part.map[i] == kNoNative) continue;
+                const size_t v = part.first + i;
+                const Posed posed = Pose((*part.mesh)[part.map[i]], matrices, part.bones);
+                float* to = frame + v * 6;
+                for (int c = 0; c < 3; ++c) {
+                    to[c] = static_cast<float>(posed.position[c] + double(head.step) * static_cast<int16_t>(now[c * vertices + v]));
+                }
+                const glm::vec3 n = Around(glm::vec3(posed.normal), normal(v));
+                std::memcpy(to + 3, &n, sizeof(n));
+            }
+        }
+    }
+
+    struct Block {
+        std::streampos offset;
+        uint32_t size;
+    };
+    std::ifstream file;
+    std::vector<Block> blocks;
+    std::vector<uint8_t> active;
+    uint32_t active_first = UINT32_MAX;
+    uint32_t next = 0;
+    struct PoseSlot {
+        uint32_t index = UINT32_MAX;
+        std::vector<float> data;
+    } poses[2];
+
+    const float* Sample(uint32_t index, uint32_t count) {
+        auto& pose = poses[index % 2];
+        if (pose.index == index) return pose.data.data();
+        const uint32_t first = index / head.block * head.block;
+        const uint32_t frames = std::min(head.block, count - first);
+        if (first != active_first) {
+            const auto& block = blocks[first / head.block];
+            file.clear();
+            if (!file.seekg(block.offset)) return nullptr;
+            std::vector<uint8_t> stored(block.size);
+            if (!file.read(reinterpret_cast<char*>(stored.data()), block.size)) return nullptr;
+            auto raw = Inflate(stored, size_t{frames} * vertices * 10);
+            if (!raw) return nullptr;
+            active = std::move(*raw);
+            active_first = first;
+            next = first;
+            now.resize(vertices * 5);
+        }
+        // Seeking backwards replays from the independent key frame. Forward
+        // playback usually advances just once, including at a block boundary.
+        if (index < next) next = first;
+        for (; next <= index; ++next) Advance(active, frames, next - first);
+        pose.data.resize(vertices * 6);
+        Expand(pose.data.data(), index);
+        pose.index = index;
+        return pose.data.data();
+    }
+};
+
+const float* VertexAnimCache::FrameData(uint32_t index) const {
+    if (packed) return packed->Sample(index, frame_count);
+    return frames.data() + size_t{index} * vertex_count * 6;
+}
+
+bool ReadConceptFrames(std::ifstream& stream, uint64_t available, VertexAnimCache& out, bool stream_blocks) {
+    auto decoder = std::make_shared<PackedConceptFrames>();
+    auto& head = decoder->head;
     if (available < sizeof(head) || !stream.read(reinterpret_cast<char*>(&head), sizeof(head)) || !head.block || head.block > 4096) return false;
     available -= sizeof(head);
-    const size_t vertices = out.vertex_count;
+    const size_t vertices = decoder->vertices = out.vertex_count;
     if (vertices > (1u << 24) || out.frame_count > (1u << 16) || head.native_stored > available || head.native_size > (1u << 28)) return false;
     available -= head.native_stored;
     std::vector<uint8_t> stored(head.native_stored);
-    std::vector<NativePart> parts;
+
     if (head.native_stored) {
         if (!stream.read(reinterpret_cast<char*>(stored.data()), head.native_stored)) return false;
         const auto raw = Inflate(stored, head.native_size);
-        if (!raw || !ReadNativeParts(*raw, out, parts)) return false;
+        if (!raw || !ReadNativeParts(*raw, out, decoder->parts)) return false;
     }
-    out.frames.resize(vertices * out.frame_count * 6);
-    std::vector<uint16_t> now(vertices * 5);
+    if (!stream_blocks) {
+        out.frames.resize(vertices * out.frame_count * 6);
+        decoder->now.resize(vertices * 5);
+    }
     for (uint32_t first = 0; first < out.frame_count; first += head.block) {
         const size_t frames = std::min(head.block, out.frame_count - first);
         uint32_t size = 0;
-        if (available < sizeof(size) || !stream.read(reinterpret_cast<char*>(&size), sizeof(size)) || size > available - sizeof(size)) return false;
+        if (available < sizeof(size) || !stream.read(reinterpret_cast<char*>(&size), sizeof(size)) || !size || size > available - sizeof(size)) return false;
         available -= sizeof(size) + size;
+        if (stream_blocks) {
+            const auto offset = stream.tellg();
+            if (offset == std::streampos(-1)) return false;
+            decoder->blocks.push_back({offset, size});
+        }
         stored.resize(size);
         if (!stream.read(reinterpret_cast<char*>(stored.data()), size)) return false;
-        const size_t plane = frames * vertices;
-        const auto raw = Inflate(stored, plane * 10);
+        // Reject corrupt data during loading even when sampling will be deferred.
+        const auto raw = Inflate(stored, frames * vertices * 10);
         if (!raw) return false;
+        if (stream_blocks) continue;
         for (size_t f = 0; f < frames; ++f) {
-            for (size_t c = 0; c < 5; ++c) {
-                const uint8_t* lo = raw->data() + (c * 2 * frames + f) * vertices;
-                const uint8_t* hi = lo + plane;
-                uint16_t* value = now.data() + c * vertices;
-                uint16_t before = 0;
-                for (size_t v = 0; v < vertices; ++v) {
-                    const uint32_t z = lo[v] | static_cast<uint32_t>(hi[v]) << 8;
-                    const auto delta = static_cast<uint16_t>((z >> 1) ^ (0u - (z & 1u)));
-                    before = value[v] = static_cast<uint16_t>((f ? value[v] : before) + delta);
-                }
-            }
-            float* const frame = out.frames.data() + (first + f) * vertices * 6;
-            const auto normal = [&](size_t v) {
-                const auto u = static_cast<int16_t>(now[3 * vertices + v]);
-                return u > 2047 ? glm::vec3(0.0f) : OctahedralNormal(u, static_cast<int16_t>(now[4 * vertices + v]));
-            };
-            for (size_t v = 0; v < vertices; ++v) {
-                float* to = frame + v * 6;
-                for (size_t c = 0; c < 3; ++c) to[c] = head.origin[c] + head.step * now[c * vertices + v];
-                const glm::vec3 n = normal(v);
-                std::memcpy(to + 3, &n, sizeof(n));
-            }
-            for (const NativePart& part : parts) {
-                const float* matrices = part.matrices.data() + (first + f) * part.bones * kMatrixFloats;
-                for (size_t i = 0; i < part.map.size(); ++i) {
-                    if (part.map[i] == kNoNative) continue;
-                    const size_t v = part.first + i;
-                    const Posed posed = Pose((*part.mesh)[part.map[i]], matrices, part.bones);
-                    float* to = frame + v * 6;
-                    for (int c = 0; c < 3; ++c) {
-                        to[c] = static_cast<float>(posed.position[c] + double(head.step) * static_cast<int16_t>(now[c * vertices + v]));
-                    }
-                    const glm::vec3 n = Around(glm::vec3(posed.normal), normal(v));
-                    std::memcpy(to + 3, &n, sizeof(n));
-                }
-            }
+            decoder->Advance(*raw, frames, f);
+            decoder->Expand(out.frames.data() + (first + f) * vertices * 6, first + f);
         }
+    }
+    if (stream_blocks) {
+        decoder->file = std::move(stream);
+        out.packed = std::move(decoder);
     }
     return true;
 }

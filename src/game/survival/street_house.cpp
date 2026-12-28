@@ -58,7 +58,11 @@ void AddFloor(std::vector<GeomTriangle>& out, glm::vec2 a, glm::vec2 b, float y)
 
 StreetHouse::StreetHouse(Game& game) : game_(game) {}
 
-StreetHouse::~StreetHouse() = default;
+StreetHouse::~StreetHouse() {
+    if (!tried_) return;
+    const std::array meshes{meshes_.doorway.get(), meshes_.house.get(), meshes_.door.get(), meshes_.backdrop.get()};
+    game_.Models().Scene().DestroyBatch(meshes);
+}
 
 bool StreetHouse::Ensure() {
     if (!tried_) {

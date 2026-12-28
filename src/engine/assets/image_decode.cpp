@@ -14,27 +14,64 @@
 namespace pt {
 namespace {
 
+void MakeLinearTable(float (&to_linear)[256], bool srgb) {
+    for (int i = 0; i < 256; ++i) {
+        const float f = i / 255.0f;
+        to_linear[i] = srgb ? (f <= 0.04045f ? f / 12.92f : std::pow((f + 0.055f) / 1.055f, 2.4f)) : f;
+    }
+}
+
 // Writing forward also works in place: each output texel precedes the next unread source block.
-void HalfRgba(const uint8_t* source, uint8_t* out, uint32_t width, uint32_t height, const float (&to_linear)[256], bool srgb) {
+template <uint32_t Channels>
+void HalfPixels(const uint8_t* source, uint8_t* out, uint32_t width, uint32_t height, const float (&to_linear)[256], bool srgb) {
     const uint32_t nw = std::max(1u, width / 2), nh = std::max(1u, height / 2);
     for (uint32_t y = 0; y < nh; ++y) {
         for (uint32_t x = 0; x < nw; ++x) {
-            for (uint32_t c = 0; c < 4; ++c) {
+            for (uint32_t c = 0; c < Channels; ++c) {
                 float sum = 0.0f;
                 for (uint32_t dy = 0; dy < 2; ++dy) {
                     for (uint32_t dx = 0; dx < 2; ++dx) {
-                        const uint8_t v = source[(size_t(std::min(y * 2 + dy, height - 1)) * width + std::min(x * 2 + dx, width - 1)) * 4 + c];
+                        const uint8_t v = source[(size_t(std::min(y * 2 + dy, height - 1)) * width + std::min(x * 2 + dx, width - 1)) * Channels + c];
                         sum += c < 3 ? to_linear[v] : v / 255.0f;
                     }
                 }
                 float f = sum * 0.25f;
                 if (srgb && c < 3) f = f <= 0.0031308f ? f * 12.92f : 1.055f * std::pow(f, 1.0f / 2.4f) - 0.055f;
-                out[(size_t(y) * nw + x) * 4 + c] = static_cast<uint8_t>(std::clamp(std::lround(f * 255.0f), 0l, 255l));
+                out[(size_t(y) * nw + x) * Channels + c] = static_cast<uint8_t>(std::clamp(std::lround(f * 255.0f), 0l, 255l));
             }
         }
     }
 }
 
+}
+
+void LimitGeneratedTga(std::vector<uint8_t>& bytes, bool srgb, uint32_t max_dimension) {
+    constexpr size_t header = 18;
+    if (!max_dimension || bytes.size() < header || bytes[0] || bytes[1] || bytes[2] != 2) return;
+    if (!((bytes[16] == 24 && bytes[17] == 0x20) || (bytes[16] == 32 && bytes[17] == 0x28))) return;
+    const uint32_t channels = bytes[16] / 8;
+    uint32_t width = bytes[12] | (bytes[13] << 8);
+    uint32_t height = bytes[14] | (bytes[15] << 8);
+    if (!width || !height || std::max(width, height) > kMaxImageDimension || std::max(width, height) <= max_dimension ||
+        bytes.size() != header + size_t(width) * height * channels) return;
+
+    // Filtering is channel-independent, so BGR(A) can stay in file order. Alpha coverage
+    // is calculated later from this same first retained level by DecodeImageMips.
+    float to_linear[256];
+    MakeLinearTable(to_linear, srgb);
+    auto* pixels = bytes.data() + header;
+    while (std::max(width, height) > max_dimension) {
+        if (channels == 3) HalfPixels<3>(pixels, pixels, width, height, to_linear, srgb);
+        else HalfPixels<4>(pixels, pixels, width, height, to_linear, srgb);
+        width = std::max(1u, width / 2);
+        height = std::max(1u, height / 2);
+    }
+    bytes[12] = static_cast<uint8_t>(width);
+    bytes[13] = static_cast<uint8_t>(width >> 8);
+    bytes[14] = static_cast<uint8_t>(height);
+    bytes[15] = static_cast<uint8_t>(height >> 8);
+    // Resizing alone would retain the full-size allocation in the generated image cache.
+    std::vector<uint8_t>(bytes.begin(), bytes.begin() + header + size_t(width) * height * channels).swap(bytes);
 }
 
 bool DecodeImageMips(std::span<const uint8_t> encoded, bool srgb, uint32_t max_dimension,
@@ -61,15 +98,12 @@ bool DecodeImageMips(std::span<const uint8_t> encoded, bool srgb, uint32_t max_d
         return false;
     }
     float to_linear[256];
-    for (int i = 0; i < 256; ++i) {
-        const float f = i / 255.0f;
-        to_linear[i] = srgb ? (f <= 0.04045f ? f / 12.92f : std::pow((f + 0.055f) / 1.055f, 2.4f)) : f;
-    }
+    MakeLinearTable(to_linear, srgb);
     width = static_cast<uint32_t>(w);
     height = static_cast<uint32_t>(h);
     levels.clear();
     while (std::max(width, height) > max_dimension) {
-        HalfRgba(pixels.get(), pixels.get(), width, height, to_linear, srgb);
+        HalfPixels<4>(pixels.get(), pixels.get(), width, height, to_linear, srgb);
         width = std::max(1u, width / 2);
         height = std::max(1u, height / 2);
     }
@@ -149,7 +183,7 @@ bool DecodeImageMips(std::span<const uint8_t> encoded, bool srgb, uint32_t max_d
             }
             unscaled_alpha = std::move(next_alpha);
         } else {
-            HalfRgba(above.data(), next.data(), lw, lh, to_linear, srgb);
+            HalfPixels<4>(above.data(), next.data(), lw, lh, to_linear, srgb);
         }
         levels.push_back(std::move(next));
         lw = nw;

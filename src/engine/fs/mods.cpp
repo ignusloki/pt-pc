@@ -12,6 +12,10 @@
 #include <system_error>
 
 #include "engine/core/log.h"
+#if PT_IOS || PT_BC_DECODE_TEST || defined(__ANDROID__)
+#include "engine/assets/image_decode.h"
+#include "engine/platform/ios_memory.h"
+#endif
 
 namespace pt::mods {
 namespace {
@@ -453,8 +457,21 @@ std::atomic<bool> g_any_generated{false};
 }
 
 void RegisterGenerated(std::string asset_path, std::vector<uint8_t> bytes) {
+    auto key = LowerCopy(asset_path);
+#if PT_IOS || PT_BC_DECODE_TEST || defined(__ANDROID__)
+    // Concept registers raw TGA data under virtual PNG paths. Match the texture loader's
+    // color space and trim before other workers or alpha-coverage aliases copy the bytes.
+    if (key.starts_with("/assets/concept/") && key.ends_with(".png")) {
+        const bool data = key.ends_with("_nrm.png") || key.ends_with("_srm.png") || key.ends_with("_lin.png");
+#if defined(__ANDROID__)
+        LimitGeneratedTga(bytes, !data, 1024u);
+#else
+        LimitGeneratedTga(bytes, !data, IosDetailTextureLimit());
+#endif
+    }
+#endif
     std::lock_guard lock(g_generated_mutex);
-    g_generated[LowerCopy(asset_path)] = std::move(bytes);
+    g_generated[std::move(key)] = std::move(bytes);
     g_any_generated.store(true, std::memory_order_release);
 }
 

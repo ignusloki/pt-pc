@@ -14,14 +14,14 @@
 
 </div>
 
-**P.T. PC Port 1.1.6** brings LoreanXavier’s Concept Movie fixes to this fork.
-The loop shows a loading indicator, adjusts textures to available memory and
-releases its models and textures when you leave. The classroom door also
-accepts a wider viewing angle after a short wait. Players supply their own game archives. See
+**P.T. PC Port 1.1.7** adds dedicated aim and fire controls to Survive the Night
+on iPhone and iPad. It also reduces memory use when opening the Concept Movie
+(TGS 2014) loop and fixes a shutdown crash after playing Survival.
+Players supply their own game archives. See
 [NOTICE](NOTICE) for the Concept Movie asset credits and license exceptions.
 
 [Built on Hallway Engine by LoreanXavier](https://github.com/LoreanXavier/pt-pc).
-Read the [1.1.6 release notes](docs/release-notes-1.1.6.md),
+Read the [1.1.7 release notes](docs/release-notes-1.1.7.md),
 [Android installation guide](docs/android-installation.md), and
 [iPhone/iPad beta guide](docs/mobile.md).
 

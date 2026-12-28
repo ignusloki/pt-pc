@@ -505,6 +505,13 @@ bool StreetCity::Ensure(ModelCache& models, uint32_t road_material, float road_t
     return ready_;
 }
 
+void StreetCity::AppendOwnedMeshes(std::vector<GpuMesh*>& out) const {
+    if (shell_) out.push_back(shell_.get());
+    for (const auto& [material, ground] : grounds_) {
+        if (ground) out.push_back(ground.get());
+    }
+}
+
 void StreetCity::Sheets(ModelCache& models, bool night) {
     if (!night && sheets_own_.empty()) return;
     const ModelEntry* entry = models.Get(kTenementModel);
