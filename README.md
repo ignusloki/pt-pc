@@ -14,14 +14,15 @@
 
 </div>
 
-**P.T. PC Port 1.1.7** adds dedicated aim and fire controls to Survive the Night
-on iPhone and iPad. It also reduces memory use when opening the Concept Movie
-(TGS 2014) loop and fixes a shutdown crash after playing Survival.
+**P.T. PC Port 1.1.8** brings [LoreanXavier’s DirectX 12 fixes](https://github.com/LoreanXavier/pt-pc/releases/tag/v1.1.7)
+to the Concept Movie (TGS 2014) loop. It fixes crashes when entering the loop
+and starting it again in the same session. Our iOS memory improvements and
+Survive the Night touch controls are included.
 Players supply their own game archives. See
 [NOTICE](NOTICE) for the Concept Movie asset credits and license exceptions.
 
 [Built on Hallway Engine by LoreanXavier](https://github.com/LoreanXavier/pt-pc).
-Read the [1.1.7 release notes](docs/release-notes-1.1.7.md),
+Read the [1.1.8 release notes](docs/release-notes-1.1.8.md),
 [Android installation guide](docs/android-installation.md), and
 [iPhone/iPad beta guide](docs/mobile.md).
 
