@@ -24,21 +24,28 @@ struct ButtonDef {
     int corner;
     const char* button;  // VirtualPads button name, or null for a local action
     uint32_t survival = 0;
+    bool house = false;
 };
 
 constexpr ButtonDef kPause{"II", 1.2f, 1.0f, 0.55f, 0, "options"};
 constexpr ButtonDef kSettings{"PC", 2.6f, 1.0f, 0.5f, 0, "share"};
+constexpr ButtonDef kAccept{"X", 1.9f, 2.0f, 0.95f, 3, "cross"};
+constexpr ButtonDef kBack{"O", 3.9f, 1.3f, 0.7f, 3, "circle"};
+constexpr ButtonDef kTab{"TAB", 4.0f, 1.0f, 0.55f, 0, nullptr};
+constexpr ButtonDef kHouse{"HOUSE", 1.65f, 4.4f, 0.85f, 3, nullptr, 0, true};
 constexpr ButtonDef kMenuButtons[] = {
-    kPause, kSettings,
-    {"X", 1.9f, 2.0f, 0.95f, 3, "cross"},     {"O", 3.9f, 1.3f, 0.7f, 3, "circle"},
-    {"ZOOM", 1.6f, 4.3f, 0.75f, 3, "r1"},
-    {"TAB", 4.0f, 1.0f, 0.55f, 0, nullptr},
+    kPause, kSettings, kAccept, kBack, {"ZOOM", 1.6f, 4.3f, 0.75f, 3, "r1"}, kTab,
 };
+// In the original pause menu R1 opens the quit dialog. Never label that action ZOOM.
+constexpr ButtonDef kStreetPauseButtons[] = {
+    kPause, kSettings, kAccept, kBack, kHouse, {"QUIT", 4.3f, 1.0f, 0.6f, 0, nullptr},
+};
+constexpr ButtonDef kStreetSettingsButtons[] = {kPause, kSettings, kAccept, kBack, kHouse, kTab};
 constexpr ButtonDef kSurvivalButtons[] = {
     kPause, kSettings,
     {"AIM",    1.65f, 5.55f, 0.88f, 2, nullptr, kSurvivalAim},
     {"FIRE",   1.65f, 4.55f, 0.96f, 3, nullptr, kSurvivalFire},
-    {"RELOAD", 1.45f, 6.70f, 0.75f, 3, nullptr, kSurvivalReload},
+    {"RELOAD", 1.45f, 6.70f, 0.90f, 3, nullptr, kSurvivalReload},
     {"SWAP",   3.30f, 6.95f, 0.68f, 3, nullptr, kSurvivalSwap},
     {"USE",    1.45f, 2.40f, 0.70f, 3, nullptr, kSurvivalUse},
     {"SHOVE",  3.30f, 2.60f, 0.70f, 3, nullptr, kSurvivalMelee},
@@ -50,15 +57,35 @@ constexpr ButtonDef kOfferButtons[] = {
     {"3",  4.5f, 1.6f, 0.7f, 4, nullptr, kSurvivalPick3},
 };
 constexpr ButtonDef kRetryButtons[] = {
-    kPause, kSettings,
+    kPause, kSettings, kHouse,
     {"RETRY", 1.8f, 2.3f, 0.85f, 3, nullptr, kSurvivalFire},
     {"HUB",   1.8f, 2.3f, 0.85f, 2, nullptr, kSurvivalReload},
 };
+
+bool IsMenu(TouchControls::Layout layout) {
+    using Layout = TouchControls::Layout;
+    return layout == Layout::Menu || layout == Layout::StreetPause || layout == Layout::StreetSettings;
+}
+
+const char* ReloadLabel(TouchControls::ReloadState state) {
+    using Reload = TouchControls::ReloadState;
+    switch (state) {
+    case Reload::Loading: return "LOADING";
+    case Reload::Full: return "FULL";
+    case Reload::NoAmmo: return "NO AMMO";
+    case Reload::NoGun: return "NO GUN";
+    case Reload::Ready:
+    case Reload::Busy: return "RELOAD";
+    }
+    return "RELOAD";
+}
 
 std::span<const ButtonDef> Buttons(TouchControls::Layout layout) {
     using Layout = TouchControls::Layout;
     switch (layout) {
     case Layout::Menu: return kMenuButtons;
+    case Layout::StreetPause: return kStreetPauseButtons;
+    case Layout::StreetSettings: return kStreetSettingsButtons;
     case Layout::Survival: return kSurvivalButtons;
     case Layout::Offer: return kOfferButtons;
     case Layout::Retry: return kRetryButtons;
@@ -140,7 +167,9 @@ void TouchControls::ProcessEvent(const SDL_Event& event, SDL_Window* window) {
             break;
         case SDL_EVENT_FINGER_MOTION: Move(event.tfinger.fingerID, event.tfinger.x * width_, event.tfinger.y * height_); break;
         case SDL_EVENT_FINGER_UP:
-        case SDL_EVENT_FINGER_CANCELED: End(event.tfinger.fingerID, event.type == SDL_EVENT_FINGER_CANCELED); break;
+        case SDL_EVENT_FINGER_CANCELED:
+            End(event.tfinger.fingerID, event.type == SDL_EVENT_FINGER_CANCELED, event.tfinger.x * width_, event.tfinger.y * height_);
+            break;
         default: break;
     }
 }
@@ -166,7 +195,7 @@ void TouchControls::Begin(SDL_FingerID id, float x, float y) {
     if (f.role == Role::Button) {
         const auto& b = buttons[f.button];
         if (b.survival && !ButtonHeld(f.button)) survival_pressed_ |= b.survival;
-        if (!b.button && layout_ == Layout::Menu) column_ = true;
+        if (!b.button && !b.house && IsMenu(layout_)) column_ = true;
     } else {
         if (layout_ == Layout::Offer || layout_ == Layout::Retry) return;
         f.role = x < width_ * 0.45f ? Role::Move : Role::Look;
@@ -178,7 +207,7 @@ void TouchControls::Begin(SDL_FingerID id, float x, float y) {
 void TouchControls::Move(SDL_FingerID id, float x, float y) {
     auto it = fingers_.find(id);
     if (it == fingers_.end()) return;
-    if (layout_ == Layout::Menu && it->second.role != Role::Button) {
+    if (IsMenu(layout_) && it->second.role != Role::Button) {
         const float dx = x - it->second.x0, dy = y - it->second.y0;
         pads_->SetButton(slot_, "up", dy < -height_ * 0.04f);
         pads_->SetButton(slot_, "down", dy > height_ * 0.04f);
@@ -197,13 +226,26 @@ void TouchControls::Move(SDL_FingerID id, float x, float y) {
     if (it->second.role == Role::Move) Publish();
 }
 
-void TouchControls::End(SDL_FingerID id, bool cancelled) {
+void TouchControls::End(SDL_FingerID id, bool cancelled, float x, float y) {
     auto it = fingers_.find(id);
     if (it == fingers_.end()) return;
     const int button = it->second.button;
     fingers_.erase(it);
-    if (cancelled && button >= 0 && !ButtonHeld(button)) survival_pressed_ &= ~Buttons(layout_)[button].survival;
-    if (layout_ == Layout::Menu) for (const char* b : {"up", "down", "left", "right"}) pads_->SetButton(slot_, b, false);
+    if (button >= 0 && !ButtonHeld(button)) {
+        const auto& b = Buttons(layout_)[button];
+        if (cancelled) {
+            survival_pressed_ &= ~b.survival;
+        } else if (b.house) {
+            float cx, cy, r;
+            ButtonCentre(button, cx, cy, r);
+            if (std::hypot(x - cx, y - cy) <= 1.25f * r) house_ = true;
+        } else if (b.button) {
+            // SDL defers virtual pad changes. Latch a quick tap's down event
+            // before Publish replaces it with the release in the same frame.
+            SDL_UpdateJoysticks();
+        }
+    }
+    if (IsMenu(layout_)) for (const char* b : {"up", "down", "left", "right"}) pads_->SetButton(slot_, b, false);
     Publish();
 }
 
@@ -211,10 +253,39 @@ bool TouchControls::ButtonHeld(int index) const {
     return std::any_of(fingers_.begin(), fingers_.end(), [index](const auto& entry) { return entry.second.button == index; });
 }
 
-void TouchControls::ApplySurvivalInput(InputState& input) {
+void TouchControls::SetReloadState(int weapon, ReloadState state) {
+    if (weapon != weapon_ || state == ReloadState::Loading || state == ReloadState::NoAmmo || state == ReloadState::NoGun) {
+        reload_wait_ = 0.0f;
+    }
+    weapon_ = weapon;
+    reload_state_ = state;
+}
+
+void TouchControls::ApplySurvivalInput(InputState& input, float dt) {
     // A quick tap can start and end between ticks. Give it one tick of hold
     // (aim uses duration), then let the weapon code handle cadence and release.
-    const uint32_t pressed = std::exchange(survival_pressed_, 0u);
+    uint32_t pressed = std::exchange(survival_pressed_, 0u);
+    // Keep one tap through a draw or shove, or a shot and reload delivered in
+    // the same frame. The defeat screen uses the reload bit for HUB.
+    if (layout_ == Layout::Survival) {
+        reload_wait_ = std::max(0.0f, reload_wait_ - dt);
+        if (pressed & (kSurvivalFire | kSurvivalSwap | kSurvivalMelee)) reload_wait_ = 0.0f;
+        if (pressed & kSurvivalReload) {
+            const bool after_shot = (pressed & kSurvivalFire) && reload_state_ == ReloadState::Full;
+            if (reload_state_ == ReloadState::Busy || after_shot) {
+                reload_wait_ = after_shot ? 0.2f : 0.75f;
+                pressed &= ~kSurvivalReload;
+            }
+#if PT_IOS && defined(PT_IOS_DIAGNOSTICS)
+            LogInfo("touch: RELOAD weapon {}, state {}, queued {}", weapon_,
+                    reload_state_ == ReloadState::Busy ? "BUSY" : ReloadLabel(reload_state_), reload_wait_ > 0.0f);
+#endif
+        }
+        if (reload_wait_ > 0.0f && reload_state_ == ReloadState::Ready) {
+            pressed |= kSurvivalReload;
+            reload_wait_ = 0.0f;
+        }
+    }
     uint32_t held = pressed;
     const auto buttons = Buttons(layout_);
     for (const auto& [id, f] : fingers_) {
@@ -229,7 +300,7 @@ void TouchControls::Publish() {
     const float range = 1.2f * height_ / 10.0f;
     float lx = 0, ly = 0;
     for (const auto& [id, f] : fingers_) {
-        if (f.role != Role::Move || layout_ == Layout::Menu) continue;
+        if (f.role != Role::Move || IsMenu(layout_)) continue;
         float dx = (f.x - f.x0) / range, dy = (f.y - f.y0) / range;
         const float len = std::hypot(dx, dy);
         if (len > 1.0f) {
@@ -253,6 +324,8 @@ void TouchControls::Reset() {
     fingers_.clear();
     look_ = {};
     column_ = false;
+    house_ = false;
+    reload_wait_ = 0.0f;
     survival_pressed_ = 0;
     if (pads_) for (const char* b : {"up", "down", "left", "right"}) pads_->SetButton(slot_, b, false);
     Publish();
@@ -268,6 +341,10 @@ bool TouchControls::TakeColumn() {
     const bool pressed = column_;
     column_ = false;
     return pressed;
+}
+
+bool TouchControls::TakeHouse() {
+    return std::exchange(house_, false);
 }
 
 glm::vec2 TouchControls::TakeLook() {
@@ -290,6 +367,9 @@ void TouchControls::Draw(ImDrawList* list, float width, float height) {
         list->AddCircleFilled(ImVec2(cx, cy), r, down ? pressed : fill, 40);
         list->AddCircle(ImVec2(cx, cy), r, ring, 40, std::max(2.0f, u * 0.04f));
         const char* label = buttons[i].label;
+        if (layout_ == Layout::Survival && buttons[i].survival == kSurvivalReload) {
+            label = reload_wait_ > 0.0f ? "QUEUED" : ReloadLabel(reload_state_);
+        }
         float size = r * (std::strlen(label) <= 2 ? 0.7f : buttons[i].survival ? 0.6f : 0.45f);
         ImVec2 text = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, label);
         if (text.x > 1.6f * r) {

@@ -2497,6 +2497,26 @@ SCENARIOS = {
             r"survival: wave 1 \(",
         ],
     },
+    "survival_return": {
+        "start_floor": "f010",
+        "frames": 15000,
+        "route": ["survival_return"],
+        "pad": True,
+        "env": {"PT_SURVIVAL_AUTO": "1"},
+        "expect": [
+            r"survival: started",
+            r"survival: wave 1 \(",
+            r"ui: return to the house selected from Options",
+            r"street: left by the player",
+            r"survival: stopped on wave 1",
+            r"controller: step 31 -> 29",
+            r"controller: step 30 -> 17",
+            r"models: reset after the ending: released",
+            r"controller: step 14 -> 15",
+            r"input script seq frame \d+: step 15 floor f000 loop 1",
+            r"exit: code 0",
+        ],
+    },
     # the night's radio offer by the mouse: a click on the first card before the cards have come in takes nothing, the pointer
     # lights a card, a click on the third takes that one (GameUi::UpdateSurvivalOffer)
     "survival_offer_pointer": {

@@ -32,12 +32,21 @@ touch overlay; touching the screen restores it.
 **AIM** on the left to raise the gun, or tap it to toggle the sights. Drag on
 AIM, FIRE, or the open right side to turn. Tap **FIRE** on the right once per
 shot. If you have the flashlight out, tap **SWAP** to switch to a gun.
-**RELOAD**, **USE**, and **SHOVE** have separate buttons. Tap a number to
-choose an upgrade. After a defeat, choose **RETRY** or **HUB**.
+Tap **RELOAD** above **FIRE** to load spare rounds. The button shows **QUEUED**
+if a shot, weapon draw or shove needs to finish first, then **LOADING**.
+**FULL**, **NO AMMO** and **NO GUN** explain why a reload is unavailable.
+**USE** and **SHOVE** have separate buttons. Tap a number to choose an upgrade.
+
+After a defeat, wait for **RETRY** and **HUB** to appear. Tap **HOUSE** to
+return directly to the house. During a wave, open **II** or **PC**, tap
+**HOUSE**, then confirm with **X** or cancel with **O**. In the street pause
+menu, **QUIT** opens a separate confirmation to exit the game.
 
 Start with Low graphics and 30 fps. Rendering defaults to half the drawable
 resolution. Devices with up to 4 GiB physical RAM use a 512-pixel mipmapped texture
-limit and use up to 256 pixels for detail maps and the Concept Movie loop.
+limit and use up to 256 pixels for detail maps, the Concept Movie loop and
+Survive the Night weapon and pickup textures. On these devices, the game reads
+the original Survival images from the app bundle when needed for gun finishes.
 Larger devices retain the 1024-pixel limit. Performance and heat need wider testing.
 
 The iPhone 13 reporter confirmed startup, gameplay and AirPlay with test build 5
@@ -57,7 +66,7 @@ Use the official MoltenVK **1.4.2** `MoltenVK-ios.tar` from
 Pass the extracted dynamic framework to the builder:
 
 ```sh
-python3 tools/ios/build.py --build build/ios-release --configuration Release \
+python3 tools/ios/build.py --build build/ios-release --configuration Release --build-number 110803 \
   --moltenvk /absolute/path/MoltenVK/MoltenVK/dynamic/MoltenVK.xcframework/ios-arm64/MoltenVK.framework
 python3 tools/ios/audit.py build/ios-release/pt.app
 python3 tools/ios/package.py build/ios-release/pt.app dist/P.T.PC.Port-iOS-1.1.8.ipa
@@ -70,15 +79,17 @@ when `--configuration` is omitted. `--xcode --configure-only` generates a projec
 for developers who sign their own builds. Keep the same identifier and signing
 account when updating an existing installation.
 
-The numeric bundle build number is derived from the version (1.1.8 → 110800),
-or explicitly set with `--build-number`. The bundle contains shaders, fonts,
+The 1.1.8 release uses build **110803** so it can update the 110802 test build.
+Without `--build-number`, the build number defaults to 110800 for 1.1.8.
+The bundle contains shaders, fonts,
 `extras.pak`, voice models and embedded MoltenVK. Original game files do not
 belong in the bundle. Mac and Android retain their own runtime selection.
 
 ## Optional diagnostics
 
 Use a separate build folder and add `--diagnostics` to enable detailed startup,
-memory, operation and scene tracing. Those builds collect logs under
+memory, operation and scene tracing. This includes the live wave, return request,
+stage cleanup, hallway reload and return to gameplay. Those builds collect logs under
 **Documents/data/ios-diagnostics/**. After a failure, compress that whole folder
 before reopening the app. The public Release IPA disables this detailed recorder
 and retains the ordinary engine/crash logs under Documents/data.

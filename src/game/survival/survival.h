@@ -198,6 +198,7 @@ public:
     void AddLights(SceneLighting& lighting) const;
     void ApplyStreetEvents(SceneLighting& lighting) const;
     const SurvivalHud& Hud() const { return hud_; }
+    bool ReloadBlocked() const { return swap_ >= 0.3f || melee_timer_ >= 0.0f || throw_timer_ >= 0.0f; }
     const SurvivalModels* EnsureArmoryModels(int slot = 0) { EnsureArmoryAssets(slot); return &models_; }
     const SurvivalModels* ArmoryModelsIfLoaded() const { return models_.armory_slots_loaded ? &models_ : nullptr; }
     void RefreshLooks() { if (active_ && assets_ready_) ApplyLooks(true); }

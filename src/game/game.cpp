@@ -16,6 +16,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "engine/core/log.h"
+#include "engine/platform/ios_diagnostics.h"
 #include "engine/render/model_cache.h"
 #include "engine/render/vk_context.h"
 #include "engine/core/strcode.h"
@@ -2137,8 +2138,10 @@ void Game::LeaveStreetWalk() {
     if (!street_walk_) {
         return;
     }
+    ios_diag::Stage(SurvivalActive() ? "Survival: return to house requested" : "Street: return to house requested");
     LogInfo("street: left by the player, ending restart follows");
     EndStreetWalk();
+    ios_diag::Stage("House: street stopped");
     StopConceptLoop();
     concept_exit_wait_ = -1.0f;
     browse_survival_ = false;
@@ -2181,11 +2184,13 @@ void Game::StartSurvival() {
     if (!street_walk_) {
         return;
     }
+    ios_diag::Stage("Survival: loading");
     UnlockNight("survival night started");
     if (!survival_) {
         survival_ = std::make_unique<SurvivalNight>(*this);
     }
     survival_->Start(survival_best_, static_cast<SurvivalDifficulty>(std::clamp(survival_difficulty_, 0, 4)), std::exchange(survival_start_, SurvivalStart::Fresh));
+    ios_diag::Stage("Survival: started");
 }
 
 void Game::StopSurvival() {

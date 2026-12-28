@@ -1,0 +1,22 @@
+# Enter Survival from the browser, then confirm Return to the house while wave 1 is live.
+sstep 15
+swait 30
+snight 1
+sbrowsed
+swait 60
+sstick 0 1 420
+sstep 31
+swait 660
+slog
+sktap Escape
+swait 80
+sexpect menu 1
+sktap H
+swait 20
+sktap Return
+swait 90
+sexpect menu 0
+sstep 15
+swait 240
+slog
+squit

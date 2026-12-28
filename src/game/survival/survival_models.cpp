@@ -21,6 +21,7 @@
 #include "engine/core/log.h"
 #include "engine/core/resource_path.h"
 #include "engine/fs/mods.h"
+#include "engine/platform/ios_memory.h"
 #include "engine/render/gpu_types.h"
 #include "engine/render/model_cache.h"
 #include "engine/render/scene_renderer.h"
@@ -1218,7 +1219,13 @@ void LoadGunFiles(ModelCache& models, SurvivalModels& out_models, bool include_g
         FmdlModel model;
         std::string why = "missing";
         const std::string asset = "/Assets/pt_port/survival/" + file;
-        if (!bytes || !LoadGltfModel(*bytes, asset, nullptr, model, &why, node) || model.mesh.vertices.empty()) {
+        std::filesystem::path backing_file;
+#if PT_IOS || PT_BC_DECODE_TEST
+        // Keep the images available for gun finishes without pinning a second copy
+        // of the bundle's GLB data through the next hallway load.
+        if (IosTextureLimit() <= 512) backing_file = dir / file;
+#endif
+        if (!bytes || !LoadGltfModel(*bytes, asset, nullptr, model, &why, node, backing_file) || model.mesh.vertices.empty()) {
             LogWarn("survival: survival/{} node {} not read ({})", file, node, why);
             return nullptr;
         }

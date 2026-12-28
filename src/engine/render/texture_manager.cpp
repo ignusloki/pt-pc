@@ -26,7 +26,8 @@ namespace {
 
 uint32_t ModelImageLimit([[maybe_unused]] std::string_view stem) {
 #if PT_IOS || PT_BC_DECODE_TEST
-    return stem.starts_with("/Assets/concept/") ? IosDetailTextureLimit() : IosTextureLimit();
+    if (stem.starts_with("/Assets/concept/") || stem.starts_with("/Assets/pt_port/survival/")) return IosDetailTextureLimit();
+    return IosTextureLimit();
 #else
     return kMaxImageDimension;
 #endif

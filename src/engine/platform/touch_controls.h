@@ -20,7 +20,8 @@ struct InputState;
 
 class TouchControls {
 public:
-    enum class Layout { Game, Menu, Survival, Offer, Retry, Blocked };
+    enum class Layout { Game, Menu, StreetPause, StreetSettings, Survival, Offer, Retry, Blocked };
+    enum class ReloadState { Ready, Busy, Loading, Full, NoAmmo, NoGun };
 
     static bool Wanted();  // touch platforms, or PT_TOUCH=1
 
@@ -31,9 +32,11 @@ public:
     glm::vec2 TakeLook();
     void Reset();
     bool TakeColumn();
+    bool TakeHouse();
     void SetLayout(Layout layout);
+    void SetReloadState(int weapon, ReloadState state);
     // Merge once per simulation tick, even when several frames precede a tick.
-    void ApplySurvivalInput(InputState& input);
+    void ApplySurvivalInput(InputState& input, float dt);
 
 private:
     enum class Role { None, Button, Move, Look };
@@ -45,7 +48,7 @@ private:
 
     void Begin(SDL_FingerID id, float x, float y);
     void Move(SDL_FingerID id, float x, float y);
-    void End(SDL_FingerID id, bool cancelled);
+    void End(SDL_FingerID id, bool cancelled, float x, float y);
     void Publish();
     bool ButtonHeld(int index) const;
     bool Visible() const;
@@ -58,6 +61,10 @@ private:
     Layout layout_ = Layout::Game;
     uint32_t survival_pressed_ = 0;
     bool column_ = false;
+    bool house_ = false;
+    ReloadState reload_state_ = ReloadState::Ready;
+    int weapon_ = -1;
+    float reload_wait_ = 0.0f;
     std::map<SDL_FingerID, Finger> fingers_;
     glm::vec2 look_{0.0f};
     Uint64 last_touch_ = 0;

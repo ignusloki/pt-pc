@@ -40,13 +40,12 @@ static void CheckModelImage(uint32_t width, uint32_t height, uint32_t limit, boo
     if (limit == pt::IosTextureLimit()) {
         // Compressed PNGs bypass the TGA cache filter. The async path must
         // enforce its own ceiling even when VRAM appears plentiful.
-        for (const bool concept_image : {false, true}) {
-            std::string stem = concept_image ? "/Assets/concept/fixture" : "/Assets/other/fixture";
+        for (std::string stem : {"/Assets/concept/fixture", "/Assets/pt_port/survival/fixture_gltf_image0", "/Assets/other/fixture"}) {
+            const uint32_t cap = stem.starts_with("/Assets/other/") ? limit : pt::IosDetailTextureLimit();
             stem += srgb ? "_srgb" : "_nrm";
             pt::mods::RegisterGenerated(stem + ".png", png);
             pt::TextureManager::DecodedModImage image;
             assert(pt::TextureManager::DecodeModImageAsync(stem, image));
-            const uint32_t cap = concept_image ? pt::IosDetailTextureLimit() : limit;
             assert(image.srgb == srgb && std::max(image.width, image.height) <= cap);
             assert(image.levels.size() == capped.size() - (cap < limit && std::max(width, height) > cap ? 1 : 0));
             assert(std::equal(image.levels.rbegin(), image.levels.rend(), capped.rbegin()));

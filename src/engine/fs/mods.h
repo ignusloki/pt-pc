@@ -105,6 +105,8 @@ const ModSet* Active();
 
 std::optional<std::vector<uint8_t>> ReadOverride(std::string_view asset_path);
 void RegisterGenerated(std::string asset_path, std::vector<uint8_t> bytes);
+// The backing file must remain available and unchanged while the asset is in use.
+void RegisterGeneratedSlice(std::string asset_path, const std::filesystem::path& file, size_t offset, size_t length);
 std::optional<std::vector<uint8_t>> ReadDiskFile(const std::filesystem::path& path);
 
 }

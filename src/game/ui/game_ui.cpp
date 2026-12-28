@@ -290,6 +290,7 @@ void GameUi::QueueMenuInput(const MenuInput& input) {
     q.donate |= input.donate;
     q.update |= input.update;
     q.street_return |= input.street_return;
+    q.touch_house |= input.touch_house;
     q.crosshair |= input.crosshair;
     q.survival_promo |= input.survival_promo;
     q.held_dirs |= input.held_dirs;
@@ -480,6 +481,9 @@ void GameUi::Update(Game& game, const InputState& input, float dt) {
             OpenMenu(game, false, OptionsMenu::Page::Pc);
         } else if (std::exchange(update_question_, false)) {
             OpenMenu(game, false, OptionsMenu::Page::Pc);
+        } else if (menu_input.touch_house && game.SurvivalActive() && game.Survival()->Hud().dead && game.Survival()->Hud().can_retry) {
+            LogInfo("ui: return to the house selected after defeat");
+            game.LeaveStreetWalk();
         } else if (game.TakeSurvivalHubRequest() && menu_.OpenSurvivalNightFromDeath()) {
             OpenMenu(game, false, OptionsMenu::Page::Pc);
         } else if ((menu_input.close || pc_request) && !game.Status().IsSet("S_DISABLE_GAME_PAUSE")) {

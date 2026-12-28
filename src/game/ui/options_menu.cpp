@@ -747,7 +747,11 @@ void OptionsMenu::Update(Game& game, const MenuInput& raw_input, float dt) {
     }
     const bool taking_input = (state_ == State::Active || state_ == State::SetIn) && !switching;
     if (taking_input) {
-        if (page_ == Page::Pc) {
+        if (input.touch_house && game.StreetWalkActive() && !quit_confirming_ && !street_confirming_ && !survival_locked_confirming_ &&
+            (page_ != Page::Pc || (!pc_.Confirming() && !pc_.IsQuestion()))) {
+            if (page_ == Page::Pc) SwitchPage(game, Page::Original);
+            OpenAsk(game, false, input.held_dirs);
+        } else if (page_ == Page::Pc) {
             if (pc_source_ && pc_source_->IsArmory()) {
                 const auto ares = armory_view_.Update(game, *pc_source_, input, dt);
                 if (ares == ArmoryView::Result::Back) {

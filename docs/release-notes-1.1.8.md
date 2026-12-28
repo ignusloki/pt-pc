@@ -1,6 +1,12 @@
 # P.T. PC Port 1.1.8
 
-This release merges [LoreanXavier’s 1.1.7 update](https://github.com/LoreanXavier/pt-pc/releases/tag/v1.1.7) with [our 1.1.7 mobile and Survival fixes](https://github.com/ignusloki/pt-pc/releases/tag/v1.1.7).
+This release brings [LoreanXavier’s DirectX 12 fixes](https://github.com/LoreanXavier/pt-pc/releases/tag/v1.1.7) to Windows and improves **Survive the Night** on iPhone and iPad.
+
+## What changed on iPhone and iPad
+
+- Fixed missed **RELOAD** taps on all five guns, including taps immediately after firing or during a shove. The larger button shows when a reload is queued, in progress or unavailable.
+- Added **HOUSE** beside **RETRY** and **HUB** after defeat. During a wave, open **II** or **PC**, tap **HOUSE** and confirm with **X**. The street pause menu now labels **QUIT** separately.
+- Fixed missed quick taps on menu buttons and reduced memory use on devices with up to 4 GB of RAM to help prevent crashes when returning to the house.
 
 ## What changed on Windows
 
@@ -8,7 +14,7 @@ This release merges [LoreanXavier’s 1.1.7 update](https://github.com/LoreanXav
 - Fixed a second crash when restarting the loop in the same session. The renderer now clears references to the previous run’s animation buffers before freeing them.
 - Improved `pt.log` reporting when the graphics device stops responding at the start of a frame.
 
-If you switched to Vulkan to avoid these crashes, you can try DirectX 12 again. Mac, iOS and Android builds keep the previous release’s fixes, including lower memory use on iOS and the AIM and FIRE controls for Survive the Night on iPhone and iPad.
+If you switched to Vulkan to avoid these crashes, you can try DirectX 12 again.
 
 ## Updating
 

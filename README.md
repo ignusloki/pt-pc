@@ -16,8 +16,9 @@
 
 **P.T. PC Port 1.1.8** brings [LoreanXavier’s DirectX 12 fixes](https://github.com/LoreanXavier/pt-pc/releases/tag/v1.1.7)
 to the Concept Movie (TGS 2014) loop. It fixes crashes when entering the loop
-and starting it again in the same session. Our iOS memory improvements and
-Survive the Night touch controls are included.
+and starting it again in the same session. On iPhone and iPad, **Survive the Night**
+now catches quick reload taps, offers a **HOUSE** button after defeat and in
+both pause menus, and uses less memory on devices with up to 4 GB of RAM.
 Players supply their own game archives. See
 [NOTICE](NOTICE) for the Concept Movie asset credits and license exceptions.
 

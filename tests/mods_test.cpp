@@ -184,7 +184,21 @@ void TestDiscoverAndRead(const std::filesystem::path& root) {
     pt::mods::SetActive(none.get());
     pt::test::Check(failures, pt::mods::Active() == nullptr, "active: a set without files stays inactive");
     pt::mods::SetActive(nullptr);
+    const auto file = root / "fixture.glb";
+    const std::string key = "/Assets/fixture_gltf_image0_srgb.png";
+    WriteText(file, "headerpixelsmore");
+    pt::mods::RegisterGeneratedSlice(key, file, 6, 6);
+    pt::test::Check(failures, ReadText("/assets/fixture_GLTF_image0_srgb.png") == "pixels", "generated: read only the embedded image");
+    pt::test::Check(failures, ReadText(key) == "pixels", "generated: image available again for a gun finish");
+    pt::mods::RegisterGeneratedSlice(key, file, 6, SIZE_MAX);
+    pt::test::Check(failures, !pt::mods::ReadOverride(key), "generated: oversized image rejected");
+    pt::mods::RegisterGeneratedSlice(key, file, SIZE_MAX, 1);
+    pt::test::Check(failures, !pt::mods::ReadOverride(key), "generated: invalid offset rejected");
+    pt::mods::RegisterGeneratedSlice(key, file, 6, 6);
     std::filesystem::remove_all(root, ec);
+    pt::test::Check(failures, !pt::mods::ReadOverride(key), "generated: no stale bytes after backing file disappears");
+    pt::mods::RegisterGenerated(key, Bytes("new"));
+    pt::test::Check(failures, ReadText(key) == "new", "generated: in-memory replacement overrides file slice");
 }
 
 void TestScripts() {

@@ -13,6 +13,7 @@
 #include "engine/core/log.h"
 #include "engine/physics/collision_world.h"
 #include "engine/platform/input.h"
+#include "engine/platform/ios_diagnostics.h"
 #include "engine/render/camera.h"
 #include "engine/render/model_cache.h"
 #include "engine/render/scene_renderer.h"
@@ -958,6 +959,10 @@ void SurvivalNight::ResetRun() {
 }
 
 void SurvivalNight::Stop() {
+#if PT_IOS && defined(PT_IOS_DIAGNOSTICS)
+    if (active_) ios_diag::Event(std::format("Survival: stopping wave {} (dead {}, {} enemies, {} bodies, {} pickups)", wave_, hud_.dead,
+                                            enemies_.size(), bodies_.size(), pickups_.size()));
+#endif
     if (active_) LogInfo("survival: stopped on wave {} ({} kills)", wave_, kills_);
     if (active_ && !hud_.dead) KeepRecord();
     if (active_) ApplyLooks(false);
@@ -975,6 +980,7 @@ void SurvivalNight::Stop() {
     SettleStreetLayers(false);
     city_.Sheets(game_.Models(), false);
     DressBareThings(false);
+    if (active_) ios_diag::Event("Survival: street layers restored");
     if (active_ && models_.chest_light) game_.SetHandyPoseOverride(std::nullopt);
     if (active_) {
         game_.GetPlayer().SetElbowHints(std::nullopt, std::nullopt);
@@ -1260,6 +1266,7 @@ void SurvivalNight::StartWave() {
         record_ = wave_;
     }
     hud_.best_wave = best_wave_;
+    ios_diag::Stage("Survival: live wave");
     LogInfo("survival: wave {} ({} enemies, {} at once, every {:.2f} s, events {:#x}, health x{:.2f}, affixes {:#x} at {:.0f} %{}{})", wave_,
             to_spawn_, wave_cap_, spawn_interval_, events_, plan_.health, plan_.affixes, plan_.affix_share * 100.0f,
             plan_.theme ? std::string(", ") + plan_.theme : std::string(), plan_.mission != SurvivalMission::None ? ", a task" : "");
@@ -4133,7 +4140,7 @@ void SurvivalNight::UpdatePlayer(float dt, const InputState& input, const Camera
         if (reload_timer_ > 0.0f) return;
     }
     const bool can_reload = weapon_ != SurvivalWeapon::Flashlight && reload_timer_ <= 0.0f && state.clip < spec.clip_size && state.reserve > 0 &&
-                            swap_ < 0.3f && melee_timer_ < 0.0f && throw_timer_ < 0.0f;
+                            !ReloadBlocked();
     if (can_reload && ((pressed & kSurvivalReload) != 0 || ((pressed & kSurvivalFire) != 0 && state.clip == 0))) {
         StartReload();
         return;

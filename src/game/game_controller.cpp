@@ -1,6 +1,7 @@
 #include "game/game_controller.h"
 
 #include "engine/core/log.h"
+#include "engine/platform/ios_diagnostics.h"
 #include "game/game.h"
 #include "game/ui/game_ui.h"
 #include "game/loop_browser.h"
@@ -175,6 +176,7 @@ void GameController::RunStep(int step) {
         SetStep(2);
         return;
     case 2:
+        ios_diag::Stage("House: loading start room");
         g.Scripts().CallStateFunction("OnLoadStart");
         Lock(true);
         SetStep(3);
@@ -187,6 +189,7 @@ void GameController::RunStep(int step) {
         return;
     case 4:
         Lock(true);
+        ios_diag::Stage("House: loading hallway");
         g.Scripts().CallStateFunction("OnLoadHallway");
         SetStep(5);
         return;
@@ -194,6 +197,7 @@ void GameController::RunStep(int step) {
         if (!g.Stages().IsLoadedInactive("next") || g.BootHold()) {
             return;
         }
+        ios_diag::Stage("House: hallway loaded");
         SetStep(6);
         return;
     case 6:
@@ -282,6 +286,7 @@ void GameController::RunStep(int step) {
         g.SpeedrunStartGame();
         g.Status().Release(kPauseFlag, kPauseHolder);
         Lock(false);
+        ios_diag::Stage("House: gameplay started");
         SetStep(15);
         return;
     case 15:
@@ -312,6 +317,7 @@ void GameController::RunStep(int step) {
         SetStep(19);
         return;
     case 19:
+        ios_diag::Stage("Reset: unloading stage");
         g.Scripts().CallStateFunction("OnResetGameUnloadStage");
         SetStep(20);
         return;
@@ -323,7 +329,9 @@ void GameController::RunStep(int step) {
             return;
         }
         if (release_after_ending_ || g.VideoMemoryTight()) {
+            ios_diag::Stage("Reset: releasing unused assets");
             g.ReleaseUnusedAssets(release_after_ending_ ? "reset after the ending" : "reset with the video memory short");
+            ios_diag::Stage("Reset: unused assets released");
             release_after_ending_ = false;
         }
         if (restart_objects_pending_) {
@@ -405,6 +413,7 @@ void GameController::RunStep(int step) {
         SetStep(30);
         return;
     case 30:
+        ios_diag::Stage("House: restarting game");
         restart_objects_pending_ = true;
         g.Scripts().CallStateFunction("OnRestartGame");
         g.Floor().SetFloorLevel("f000");

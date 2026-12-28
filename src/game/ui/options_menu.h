@@ -44,6 +44,7 @@ struct MenuInput {
     bool donate = false;
     bool update = false;
     bool street_return = false;
+    bool touch_house = false;
     bool crosshair = false;
     bool survival_promo = false;
     uint32_t held_dirs = 0;

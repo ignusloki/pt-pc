@@ -17,11 +17,14 @@ int main() {
         auto* joystick = SDL_GetJoystickFromID(pads.Id(3));
         assert(joystick);
         using Layout = pt::TouchControls::Layout;
-        const auto finger = [&](Uint32 type, float x, float y, SDL_FingerID id = 42) {
+        const auto send = [&](Uint32 type, float x, float y, SDL_FingerID id = 42) {
             SDL_Event event{};
             event.type = type; event.tfinger.fingerID = id;
             event.tfinger.x = x; event.tfinger.y = y;
             touch.ProcessEvent(event, window);
+        };
+        const auto finger = [&](Uint32 type, float x, float y, SDL_FingerID id = 42) {
+            send(type, x, y, id);
             SDL_UpdateJoysticks();
         };
         finger(SDL_EVENT_FINGER_DOWN, .1f, .5f);
@@ -59,7 +62,7 @@ int main() {
 
         const auto tick = [&] {
             pt::InputState state{};
-            touch.ApplySurvivalInput(state);
+            touch.ApplySurvivalInput(state, 1.0f / 60.0f);
             return state;
         };
         // The regular zoom button sends R1, a shove during survival. A layout
@@ -111,6 +114,42 @@ int main() {
         tap(.0825f, .445f, pt::kSurvivalAim);
         tap(.9175f, .545f, pt::kSurvivalFire);
         tap(.9275f, .33f, pt::kSurvivalReload);
+        // A brief tap while drawing the same weapon waits until it can reload.
+        using Reload = pt::TouchControls::ReloadState;
+        touch.SetReloadState(1, Reload::Busy);
+        tap(.9275f, .33f, 0);
+        touch.SetReloadState(1, Reload::Ready);
+        assert(tick().survival_pressed == pt::kSurvivalReload);
+        assert(!tick().survival_pressed);
+        // At low frame rates the shot and the following reload can arrive together.
+        touch.SetReloadState(1, Reload::Full);
+        finger(SDL_EVENT_FINGER_DOWN, .9175f, .545f);
+        finger(SDL_EVENT_FINGER_UP, .9175f, .545f);
+        finger(SDL_EVENT_FINGER_DOWN, .9275f, .33f);
+        finger(SDL_EVENT_FINGER_UP, .9275f, .33f);
+        assert(tick().survival_pressed == pt::kSurvivalFire);
+        touch.SetReloadState(1, Reload::Ready);
+        assert(tick().survival_pressed == pt::kSurvivalReload);
+        assert(!tick().survival_pressed);
+        // Never replay a stale reload on another gun, on retry or after a pause.
+        touch.SetReloadState(1, Reload::Busy);
+        tap(.9275f, .33f, 0);
+        touch.SetReloadState(2, Reload::Ready);
+        assert(!tick().survival_pressed);
+        touch.SetReloadState(2, Reload::Busy);
+        tap(.9275f, .33f, 0);
+        for (int i = 0; i < 50; ++i) assert(!tick().survival_pressed);
+        touch.SetReloadState(2, Reload::Ready);
+        assert(!tick().survival_pressed);
+        for (auto layout : {Layout::StreetPause, Layout::Retry, Layout::Blocked, Layout::Offer}) {
+            touch.SetReloadState(2, Reload::Busy);
+            tap(.9275f, .33f, 0);
+            touch.SetLayout(layout);
+            assert(!tick().survival_pressed);
+            touch.SetLayout(Layout::Survival);
+            touch.SetReloadState(2, Reload::Ready);
+            assert(!tick().survival_pressed);
+        }
         tap(.835f, .305f, pt::kSurvivalSwap);
         tap(.835f, .74f, pt::kSurvivalMelee);
         tap(.9275f, .76f, pt::kSurvivalUse);
@@ -155,6 +194,30 @@ int main() {
         touch.SetLayout(Layout::Retry);
         tap(.91f, .77f, pt::kSurvivalFire);
         tap(.09f, .77f, pt::kSurvivalReload);
+        for (auto layout : {Layout::Retry, Layout::StreetPause, Layout::StreetSettings}) {
+            touch.SetLayout(layout);
+            finger(SDL_EVENT_FINGER_DOWN, .9175f, .56f);
+            assert(!touch.TakeHouse());
+            assert(!SDL_GetJoystickButton(joystick, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER));
+            finger(SDL_EVENT_FINGER_UP, .9175f, .56f);
+            assert(touch.TakeHouse() && !touch.TakeHouse());
+            assert(!touch.TakeColumn() && !tick().survival_pressed);
+            finger(SDL_EVENT_FINGER_DOWN, .9175f, .56f);
+            finger(SDL_EVENT_FINGER_CANCELED, .9175f, .56f);
+            assert(!touch.TakeHouse());
+            finger(SDL_EVENT_FINGER_DOWN, .9175f, .56f);
+            finger(SDL_EVENT_FINGER_UP, .4f, .56f);
+            assert(!touch.TakeHouse());
+        }
+        // A quick X tap can arrive in a single event pump. Keep its down edge
+        // for the confirmation dialog, without leaving the button held.
+        touch.SetLayout(Layout::StreetPause);
+        SDL_FlushEvent(SDL_EVENT_JOYSTICK_BUTTON_DOWN);
+        send(SDL_EVENT_FINGER_DOWN, .905f, .8f);
+        send(SDL_EVENT_FINGER_UP, .905f, .8f);
+        SDL_UpdateJoysticks();
+        assert(SDL_HasEvent(SDL_EVENT_JOYSTICK_BUTTON_DOWN));
+        assert(!SDL_GetJoystickButton(joystick, SDL_GAMEPAD_BUTTON_SOUTH));
         touch.SetLayout(Layout::Game);
         finger(SDL_EVENT_FINGER_DOWN, .92f, .57f);
         assert(SDL_GetJoystickButton(joystick, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER));

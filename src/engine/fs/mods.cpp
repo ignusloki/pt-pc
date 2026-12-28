@@ -10,6 +10,7 @@
 #include <mutex>
 #include <unordered_map>
 #include <system_error>
+#include <variant>
 
 #include "engine/core/log.h"
 #if PT_IOS || PT_BC_DECODE_TEST || defined(__ANDROID__)
@@ -451,9 +452,16 @@ const ModSet* Active() {
 }
 
 namespace {
+struct FileSlice {
+    std::filesystem::path file;
+    size_t offset;
+    size_t length;
+};
 std::mutex g_generated_mutex;
-std::unordered_map<std::string, std::vector<uint8_t>> g_generated;
+std::unordered_map<std::string, std::variant<std::vector<uint8_t>, FileSlice>> g_generated;
 std::atomic<bool> g_any_generated{false};
+
+std::optional<std::vector<uint8_t>> ReadDiskRange(const std::filesystem::path& path, size_t offset, std::optional<size_t> length);
 }
 
 void RegisterGenerated(std::string asset_path, std::vector<uint8_t> bytes) {
@@ -475,11 +483,20 @@ void RegisterGenerated(std::string asset_path, std::vector<uint8_t> bytes) {
     g_any_generated.store(true, std::memory_order_release);
 }
 
+void RegisterGeneratedSlice(std::string asset_path, const std::filesystem::path& file, size_t offset, size_t length) {
+    std::lock_guard lock(g_generated_mutex);
+    g_generated[LowerCopy(asset_path)] = FileSlice{file, offset, length};
+    g_any_generated.store(true, std::memory_order_release);
+}
+
 std::optional<std::vector<uint8_t>> ReadOverride(std::string_view asset_path) {
     if (g_any_generated.load(std::memory_order_acquire)) {
-        std::lock_guard lock(g_generated_mutex);
+        std::unique_lock lock(g_generated_mutex);
         if (auto it = g_generated.find(LowerCopy(asset_path)); it != g_generated.end()) {
-            return it->second;
+            if (const auto* bytes = std::get_if<std::vector<uint8_t>>(&it->second)) return *bytes;
+            const auto slice = std::get<FileSlice>(it->second);
+            lock.unlock();
+            return ReadDiskRange(slice.file, slice.offset, slice.length);
         }
     }
     const ModSet* set = Active();
@@ -493,7 +510,8 @@ std::optional<std::vector<uint8_t>> ReadOverride(std::string_view asset_path) {
     return ReadDiskFile(hit->file);
 }
 
-std::optional<std::vector<uint8_t>> ReadDiskFile(const std::filesystem::path& path) {
+namespace {
+std::optional<std::vector<uint8_t>> ReadDiskRange(const std::filesystem::path& path, size_t offset, std::optional<size_t> length) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
         return std::nullopt;
@@ -507,12 +525,20 @@ std::optional<std::vector<uint8_t>> ReadDiskFile(const std::filesystem::path& pa
         LogError("mods: {} is {} bytes, more than the {} an override may have; the game's own file is used", pt::os::PathToUtf8(path), size, kMaxFile);
         return std::nullopt;
     }
-    std::vector<uint8_t> data(static_cast<size_t>(size));
-    file.seekg(0);
+    if (offset > static_cast<size_t>(size)) return std::nullopt;
+    const size_t remaining = static_cast<size_t>(size) - offset;
+    if (length && *length > remaining) return std::nullopt;
+    std::vector<uint8_t> data(length.value_or(remaining));
+    file.seekg(static_cast<std::streamoff>(offset));
     if (!data.empty() && !file.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()))) {
         return std::nullopt;
     }
     return data;
+}
+}
+
+std::optional<std::vector<uint8_t>> ReadDiskFile(const std::filesystem::path& path) {
+    return ReadDiskRange(path, 0, std::nullopt);
 }
 
 }

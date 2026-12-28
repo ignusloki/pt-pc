@@ -8097,12 +8097,29 @@ int RunGame(App& app, pt::Vfs& vfs) {
     }
     const auto touch_layout = [&] {
         using Layout = pt::TouchControls::Layout;
-        if (show_settings || (ui_ready && ui.MenuOpen())) return Layout::Menu;
+        if (show_settings) return Layout::Menu;
+        if (ui_ready && ui.MenuOpen()) {
+            if (!game.StreetWalkActive() || theater || lisa_date) return Layout::Menu;
+            return ui.Menu().CurrentPage() == pt::game::OptionsMenu::Page::Pc ? Layout::StreetSettings : Layout::StreetPause;
+        }
         if (!game.SurvivalActive() || theater || lisa_date || freecam || photo_mode) return Layout::Game;
         const auto& hud = game.Survival()->Hud();
         if (hud.dead) return hud.can_retry ? Layout::Retry : Layout::Blocked;
         if (game.SurvivalChoosing()) return Layout::Offer;
         return Layout::Survival;
+    };
+    const auto sync_touch = [&] {
+        const auto layout = touch_layout();
+        g_touch->SetLayout(layout);
+        if (layout != pt::TouchControls::Layout::Survival) return;
+        using Reload = pt::TouchControls::ReloadState;
+        const auto& hud = game.Survival()->Hud();
+        const auto reload = hud.weapon == pt::game::SurvivalWeapon::Flashlight ? Reload::NoGun
+                          : hud.reloading ? Reload::Loading
+                          : hud.clip >= hud.clip_size ? Reload::Full
+                          : hud.reserve <= 0 ? Reload::NoAmmo
+                          : game.Survival()->ReloadBlocked() ? Reload::Busy : Reload::Ready;
+        g_touch->SetReloadState(static_cast<int>(hud.weapon), reload);
     };
     read_display_hdr();
     bool display_focus = app.window && (SDL_GetWindowFlags(app.window) & SDL_WINDOW_INPUT_FOCUS) != 0;
@@ -8766,8 +8783,8 @@ int RunGame(App& app, pt::Vfs& vfs) {
             }
             pt::InputState state = pending_input;
             if (g_touch) {
-                g_touch->SetLayout(touch_layout());
-                g_touch->ApplySurvivalInput(state);
+                sync_touch();
+                g_touch->ApplySurvivalInput(state, step);
             }
             script.Apply(frame, game, state);
             game.SurvivalAgentInput(state);
@@ -8841,6 +8858,11 @@ int RunGame(App& app, pt::Vfs& vfs) {
                 ui.QueueMenuInput(touch);
             }
 #endif
+            if (g_touch && g_touch->TakeHouse() && ui_ready && !theater && game.StreetWalkActive()) {
+                pt::game::MenuInput touch;
+                touch.touch_house = true;
+                ui.QueueMenuInput(touch);
+            }
             if (g_touch && g_touch->TakeColumn() && ui_ready && ui.MenuOpen()) {
                 pt::game::MenuInput touch;
                 if (ui.Menu().CurrentPage() == pt::game::OptionsMenu::Page::Pc && ui.Menu().PcPage().Tabbed()) touch.tab_next = true;
@@ -9492,7 +9514,7 @@ int RunGame(App& app, pt::Vfs& vfs) {
             ImGui_ImplSDL3_NewFrame();
             ImGui::NewFrame();
             if (g_touch) {
-                g_touch->SetLayout(touch_layout());
+                sync_touch();
                 g_touch->Draw(ImGui::GetForegroundDrawList(), ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y);
             }
             if (show_debug) {

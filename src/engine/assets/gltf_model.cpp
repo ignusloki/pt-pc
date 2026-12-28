@@ -82,8 +82,8 @@ std::optional<std::vector<uint8_t>> Base64(std::string_view text) {
 
 class GltfReader {
 public:
-    GltfReader(const std::string& asset_path, const FmdlModel* original, std::string_view only_node)
-        : asset_path_(asset_path), original_(original), only_node_(only_node) {}
+    GltfReader(const std::string& asset_path, const FmdlModel* original, std::string_view only_node, const std::filesystem::path& backing_file)
+        : asset_path_(asset_path), original_(original), only_node_(only_node), backing_file_(backing_file) {}
 
     bool Read(std::span<const uint8_t> data, FmdlModel& out, std::string& error) {
         std::string_view json_text;
@@ -96,6 +96,7 @@ public:
                 if (type == kChunkJson) {
                     json_text = std::string_view(reinterpret_cast<const char*>(data.data() + at + 8), length);
                 } else if (type == kChunkBin && glb_bin_.empty()) {
+                    glb_offset_ = at + 8;
                     glb_bin_ = data.subspan(at + 8, length);
                 }
                 at += 8 + ((length + 3) & ~3u);
@@ -147,7 +148,7 @@ private:
         return true;
     }
 
-    std::optional<std::span<const uint8_t>> View(int index, size_t* stride = nullptr) const {
+    std::optional<std::span<const uint8_t>> View(int index, size_t* stride = nullptr, std::optional<size_t>* file_offset = nullptr) const {
         const json::Value* views = doc_.Find("bufferViews");
         const json::Value* view = views ? views->At(static_cast<size_t>(index)) : nullptr;
         if (!view) return std::nullopt;
@@ -156,6 +157,9 @@ private:
         const size_t length = static_cast<size_t>(view->Number("byteLength", 0));
         if (buffer >= buffers_.size() || offset > buffers_[buffer].size() || length > buffers_[buffer].size() - offset) return std::nullopt;
         if (stride) *stride = static_cast<size_t>(view->Number("byteStride", 0));
+        if (file_offset && !backing_file_.empty() && !glb_bin_.empty() && buffers_[buffer].data() == glb_bin_.data()) {
+            *file_offset = glb_offset_ + offset;
+        }
         return buffers_[buffer].subspan(offset, length);
     }
 
@@ -214,15 +218,22 @@ private:
         if (auto it = images_.find(key); it != images_.end()) return it->second;
         const json::Value* images = doc_.Find("images");
         const json::Value* image = images ? images->At(static_cast<size_t>(image_index)) : nullptr;
+        const std::string stem = std::format("{}_gltf_image{}_{}", Stem(asset_path_), image_index, suffix);
         std::optional<std::vector<uint8_t>> bytes;
         if (image && image->Find("bufferView")) {
-            if (const auto view = View(static_cast<int>(image->Number("bufferView", -1)))) bytes.emplace(view->begin(), view->end());
+            std::optional<size_t> file_offset;
+            if (const auto view = View(static_cast<int>(image->Number("bufferView", -1)), nullptr, &file_offset)) {
+                if (file_offset) {
+                    mods::RegisterGeneratedSlice(stem + ".png", backing_file_, *file_offset, view->size());
+                    return images_[key] = stem;
+                }
+                bytes.emplace(view->begin(), view->end());
+            }
         } else if (image) {
             bytes = ReadUri(image->String("uri"));
         }
         std::string path;
         if (bytes) {
-            const std::string stem = std::format("{}_gltf_image{}_{}", Stem(asset_path_), image_index, suffix);
             mods::RegisterGenerated(stem + ".png", std::move(*bytes));
             path = stem;
         } else {
@@ -670,6 +681,8 @@ private:
     std::string asset_path_;
     const FmdlModel* original_;
     std::string only_node_;
+    const std::filesystem::path& backing_file_;
+    size_t glb_offset_ = 0;
     json::Value doc_;
     // The caller owns the GLB through Read(). URI buffers have their own backing storage.
     std::span<const uint8_t> glb_bin_;
@@ -687,11 +700,11 @@ private:
 }
 
 bool LoadGltfModel(std::span<const uint8_t> data, const std::string& asset_path, const FmdlModel* original, FmdlModel& out,
-                   std::string* error, std::string_view only_node) {
+                   std::string* error, std::string_view only_node, const std::filesystem::path& backing_file) {
     out = FmdlModel{};
     out.mesh.name = asset_path;
     std::string why;
-    GltfReader reader(asset_path, original, only_node);
+    GltfReader reader(asset_path, original, only_node, backing_file);
     if (!reader.Read(data, out, why)) {
         if (error) *error = why;
         out = FmdlModel{};
