@@ -28,7 +28,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build glslc spirv-tools libvulkan-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev libgbm-dev libxkbcommon-dev libasound2-dev libpulse-dev libudev-dev libdrm-dev libegl-dev
+          sudo apt-get install -y ninja-build glslc spirv-tools libvulkan-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libwayland-dev libdecor-0-dev libgbm-dev libxkbcommon-dev libasound2-dev libpulse-dev libudev-dev libdrm-dev libegl-dev
       - name: Build and test
         run: python3 tools/ci/validate_desktop.py
       - uses: actions/upload-artifact@v7
