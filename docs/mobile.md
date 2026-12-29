@@ -1,6 +1,6 @@
 # iPhone and iPad
 
-Download `P.T.PC.Port-iOS-1.1.8.ipa` from the [1.1.8 release](https://github.com/ignusloki/pt-pc/releases/tag/v1.1.8).
+Download `P.T.PC.Port-iOS-1.1.9.ipa` from the [1.1.9 release](https://github.com/ignusloki/pt-pc/releases/tag/v1.1.9).
 It is an unsigned, optimized device build for iOS/iPadOS 17+. A sideloading tool
 signs the IPA for your device. An Apple A15 player finished Survive the Night
 and reported smoother weapon switching and reloading with test build 110102.
@@ -56,7 +56,7 @@ previous beta cycle. See the [1.0.12 changelog](release-notes-1.0.12.md).
 
 ## Build from source on a Mac
 
-Check out `v1.1.8`. Install the full Xcode app and iOS SDK, select its developer
+Check out `v1.1.9`. Install the full Xcode app and iOS SDK, select its developer
 tools, and install `cmake`, `ninja`, `shaderc` and `vulkan-headers` with Homebrew.
 The build uses the device arm64 SDK; simulator execution is not supported.
 
@@ -66,10 +66,10 @@ Use the official MoltenVK **1.4.2** `MoltenVK-ios.tar` from
 Pass the extracted dynamic framework to the builder:
 
 ```sh
-python3 tools/ios/build.py --build build/ios-release --configuration Release --build-number 110803 \
+python3 tools/ios/build.py --build build/ios-release --configuration Release --build-number 110900 \
   --moltenvk /absolute/path/MoltenVK/MoltenVK/dynamic/MoltenVK.xcframework/ios-arm64/MoltenVK.framework
 python3 tools/ios/audit.py build/ios-release/pt.app
-python3 tools/ios/package.py build/ios-release/pt.app dist/P.T.PC.Port-iOS-1.1.8.ipa
+python3 tools/ios/package.py build/ios-release/pt.app dist/P.T.PC.Port-iOS-1.1.9.ipa
 ```
 
 The IPA needs to be sideloaded. `--source-cache build/macos-local-validation`
@@ -79,8 +79,7 @@ when `--configuration` is omitted. `--xcode --configure-only` generates a projec
 for developers who sign their own builds. Keep the same identifier and signing
 account when updating an existing installation.
 
-The 1.1.8 release uses build **110803** so it can update the 110802 test build.
-Without `--build-number`, the build number defaults to 110800 for 1.1.8.
+The 1.1.9 release uses build **110900**, the default for this version.
 The bundle contains shaders, fonts,
 `extras.pak`, voice models and embedded MoltenVK. Original game files do not
 belong in the bundle. Mac and Android retain their own runtime selection.

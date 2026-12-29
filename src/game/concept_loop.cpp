@@ -6192,13 +6192,16 @@ uint32_t ConceptLoop::TextureLimit() const {
     double used = 0.0, budget = 0.0;
     models_.Scene().Gpu().DeviceLocalUsage(used, budget);
 #if PT_IOS || PT_BC_DECODE_TEST
-    const uint32_t ceiling = IosDetailTextureLimit();
+    const uint32_t platform_limit = IosDetailTextureLimit();
 #elif defined(__ANDROID__)
     // Mobile GPUs share memory with the rest of the app.
-    constexpr uint32_t ceiling = 1024u;
+    constexpr uint32_t platform_limit = 1024u;
 #else
-    constexpr uint32_t ceiling = 0u;
+    constexpr uint32_t platform_limit = 0u;
 #endif
+    const bool integrated = models_.Scene().Gpu().Info().integrated || std::getenv("PT_TEST_INTEGRATED") != nullptr;
+    const bool reduced = integrated || models_.Scene().graphics.texture_detail == 0;
+    const uint32_t ceiling = reduced && (!platform_limit || platform_limit > 1024u) ? 1024u : platform_limit;
     if (budget <= 0.0) return ceiling;
     double free_mb = (budget - used) / 1048576.0;
     if (const char* test = std::getenv("PT_TEST_VRAM_FREE_MB")) free_mb = std::atof(test);

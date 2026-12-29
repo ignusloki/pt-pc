@@ -14,16 +14,16 @@
 
 </div>
 
-**P.T. PC Port 1.1.8** brings [LoreanXavier’s DirectX 12 fixes](https://github.com/LoreanXavier/pt-pc/releases/tag/v1.1.7)
-to the Concept Movie (TGS 2014) loop. It fixes crashes when entering the loop
-and starting it again in the same session. On iPhone and iPad, **Survive the Night**
-now catches quick reload taps, offers a **HOUSE** button after defeat and in
-both pause menus, and uses less memory on devices with up to 4 GB of RAM.
+**P.T. PC Port 1.1.9** brings [LoreanXavier’s performance improvements](https://github.com/LoreanXavier/pt-pc/releases/tag/v1.1.8)
+to **Concept Movie (TGS 2014)**. The loop now respects your ray tracing setting,
+renders smoke and mist more efficiently, and uses less texture memory on
+integrated GPUs and at Reduced texture detail.
+
 Players supply their own game archives. See
 [NOTICE](NOTICE) for the Concept Movie asset credits and license exceptions.
 
 [Built on Hallway Engine by LoreanXavier](https://github.com/LoreanXavier/pt-pc).
-Read the [1.1.8 release notes](docs/release-notes-1.1.8.md),
+Read the [1.1.9 release notes](docs/release-notes-1.1.9.md),
 [Android installation guide](docs/android-installation.md), and
 [iPhone/iPad beta guide](docs/mobile.md).
 
