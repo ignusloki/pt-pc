@@ -7,7 +7,12 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools/macos"))
-from build import LIBORBIS_REVISION, TESTS, prepare_source
+from build import LIBORBIS_REVISION, TESTS as MAC_TESTS, prepare_source
+
+# The remaining tests share portable targets. Metal and CoreFoundation tests run under macos.yml.
+APPLE_ONLY = {"pt_macos_data_path_test", "pt_macos_hdr_test", "pt_metalfx_hdr_test",
+              "pt_enhanced_hdr_pipeline_test", "pt_rendering_pipeline_gpu_test"}
+TESTS = [target for target in MAC_TESTS if target not in APPLE_ONLY]
 
 
 def main():
@@ -48,7 +53,7 @@ def main():
         "pt_settings_roundtrip_test": [fixtures / "settings"], "pt_save_status_test": [fixtures / "save-status"],
         "pt_save_reset_test": [fixtures / "save-reset"], "pt_graphics_preset_test": [fixtures / "graphics.ini"],
         "pt_installer_update_test": [fixtures / "installer"], "pt_unicode_paths_test": [fixtures / "unicode"],
-        "pt_user_data_test": [fixtures / "user-data"],
+        "pt_user_data_test": [fixtures / "user-data"], "pt_rendering_pipeline_test": [fixtures / "rendering-profiles"],
     }
     for test in TESTS:
         run(test, build / (test + suffix), *arguments.get(test, []))

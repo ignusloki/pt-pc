@@ -28,7 +28,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build glslc libvulkan-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libwayland-dev libxkbcommon-dev libasound2-dev libpulse-dev libudev-dev libdrm-dev libegl-dev
+          sudo apt-get install -y ninja-build glslc spirv-tools libvulkan-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev libgbm-dev libxkbcommon-dev libasound2-dev libpulse-dev libudev-dev libdrm-dev libegl-dev
       - name: Build and test
         run: python3 tools/ci/validate_desktop.py
       - uses: actions/upload-artifact@v7
@@ -39,7 +39,7 @@ jobs:
           retention-days: 14
 
   windows:
-    runs-on: windows-2025
+    runs-on: windows-2022
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
@@ -49,16 +49,26 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
-      - name: Vulkan tools
+      - name: Install the Vulkan SDK
         shell: pwsh
         run: |
-          & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" install vulkan-headers:x64-windows-static vulkan-loader:x64-windows-static shaderc:x64-windows-static
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = '1.4.357.0'
+          $name = "vulkansdk-windows-X64-$version.exe"
+          $installer = Join-Path $env:RUNNER_TEMP $name
+          $sdk = Join-Path $env:RUNNER_TEMP 'VulkanSDK'
+          curl.exe --fail --location --retry 3 --output $installer "https://sdk.lunarg.com/sdk/download/$version/windows/$name"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-FileHash $installer).Hash -ne '81f474711e9042f4cd22b31b2f7a8870db2e428b21586fb43dd80150be97310d') { throw 'Vulkan SDK checksum mismatch' }
+          $result = Start-Process $installer -Wait -PassThru -ArgumentList '--root',$sdk,'--accept-licenses','--default-answer','--confirm-command','install','copy_only=1'
+          if ($result.ExitCode) { exit $result.ExitCode }
+          "VULKAN_SDK=$sdk" >> $env:GITHUB_ENV
+          "$sdk\Bin" >> $env:GITHUB_PATH
+
       - name: Build and test
         shell: cmd
         run: |
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\Common7\Tools\VsDevCmd.bat" -arch=x64
-          python tools/ci/validate_desktop.py --cmake-arg=-DVulkan_INCLUDE_DIR=%VCPKG_INSTALLATION_ROOT%/installed/x64-windows-static/include --cmake-arg=-DVulkan_LIBRARY=%VCPKG_INSTALLATION_ROOT%/installed/x64-windows-static/lib/vulkan-1.lib --cmake-arg=-DVulkan_GLSLC_EXECUTABLE=%VCPKG_INSTALLATION_ROOT%/installed/x64-windows-static/tools/shaderc/glslc.exe
+          python tools/ci/validate_desktop.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:
